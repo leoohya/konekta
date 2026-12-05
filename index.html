@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Solana Pay Demo — Devnet</title>
+<meta name="description" content="Demo pembayaran Solana (devnet): kirim dan terima SOL & USDC, QR Solana Pay, riwayat transaksi. Bukan uang asli.">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.2/lib/index.iife.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">◎</div>
+    <div>
+      <h1>Solana Pay Demo</h1>
+      <p class="subtitle">Kirim &amp; terima SOL dan USDC</p>
+    </div>
+  </div>
+  <span class="badge-devnet">DEVNET · BUKAN UANG ASLI</span>
+</header>
+
+<main>
+  <section class="card warn">
+    <strong>⚠ Hanya jaringan devnet (testnet).</strong>
+    Semua saldo dan transaksi di sini <b>bukan uang asli</b> dan tidak ada nilainya.
+    Aplikasi ini <b>tidak pernah</b> meminta seed phrase atau private key — jangan pernah
+    memasukkannya di mana pun.
+  </section>
+
+  <section class="card" id="wallet-card">
+    <h2>Dompet</h2>
+    <div id="wallet-status" class="muted">Belum terhubung.</div>
+    <div class="row">
+      <button id="btn-connect" class="btn primary" type="button">Hubungkan Wallet</button>
+      <button id="btn-disconnect" class="btn" type="button" hidden>Putuskan</button>
+    </div>
+    <p class="hint" id="wallet-hint">Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.</p>
+    <div class="divider"><span>atau lihat alamat (hanya baca)</span></div>
+    <label class="field">
+      <span>Alamat Solana</span>
+      <input id="input-address" type="text" inputmode="text" autocomplete="off" spellcheck="false"
+        placeholder="Tempel alamat dompet (44 karakter base58)">
+    </label>
+    <div class="row">
+      <button id="btn-view" class="btn" type="button">Lihat Saldo &amp; Riwayat</button>
+    </div>
+    <p class="hint">Mode hanya-baca: bisa melihat saldo, QR terima, dan riwayat — tapi tidak bisa mengirim.</p>
+    <p class="error" id="wallet-error" hidden></p>
+  </section>
+
+  <nav class="tabs" role="tablist" aria-label="Menu">
+    <button class="tab active" data-tab="saldo" role="tab" type="button">Saldo</button>
+    <button class="tab" data-tab="kirim" role="tab" type="button">Kirim</button>
+    <button class="tab" data-tab="terima" role="tab" type="button">Terima</button>
+    <button class="tab" data-tab="riwayat" role="tab" type="button">Riwayat</button>
+  </nav>
+
+  <section class="card tabpane active" id="tab-saldo">
+    <div class="row between">
+      <h2>Saldo</h2>
+      <button id="btn-refresh" class="btn small" type="button">↻ Muat ulang</button>
+    </div>
+    <div id="balance-empty" class="muted">Hubungkan wallet atau masukkan alamat untuk melihat saldo.</div>
+    <div id="balance-list" hidden>
+      <div class="balance-row">
+        <div>
+          <div class="token-name">SOL</div>
+          <div class="token-sub">Solana · devnet</div>
+        </div>
+        <div class="token-amount" id="bal-sol">—</div>
+      </div>
+      <div class="balance-row">
+        <div>
+          <div class="token-name">USDC</div>
+          <div class="token-sub">Circle USDC · devnet · <span class="mono" id="usdc-mint-short">—</span></div>
+        </div>
+        <div class="token-amount" id="bal-usdc">—</div>
+      </div>
+      <p class="hint">Alamat: <a id="addr-link" class="mono" href="#" target="_blank" rel="noopener">—</a></p>
+    </div>
+    <p class="error" id="balance-error" hidden></p>
+  </section>
+
+  <section class="card tabpane" id="tab-kirim">
+    <h2>Kirim</h2>
+    <div id="send-needs-wallet" class="muted">
+      Hubungkan wallet dulu untuk mengirim. Mode hanya-baca tidak bisa mengirim.
+    </div>
+    <div id="send-form" hidden>
+      <p class="hint" id="send-lib-note" hidden>Pustaka Solana (web3.js) gagal dimuat — pengiriman tidak tersedia. Saldo &amp; riwayat tetap jalan.</p>
+      <label class="field">
+        <span>Token</span>
+        <select id="send-token">
+          <option value="SOL">SOL</option>
+          <option value="USDC">USDC (devnet)</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Alamat penerima</span>
+        <input id="send-to" type="text" inputmode="text" autocomplete="off" spellcheck="false"
+          placeholder="Alamat Solana penerima">
+      </label>
+      <label class="field">
+        <span>Jumlah <span class="muted" id="send-balance-hint"></span></span>
+        <input id="send-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00">
+      </label>
+      <p class="hint">Perkiraan biaya jaringan ±0,000005 SOL. Untuk USDC, penerima yang belum punya
+        akun token dikenakan biaya pembuatan akun ±0,002 SOL (dibayar pengirim).</p>
+      <p class="error" id="send-error" hidden></p>
+      <button id="btn-send-review" class="btn primary block" type="button">Tinjau Pengiriman</button>
+
+      <div id="send-confirm" class="confirm" hidden>
+        <h3>Konfirmasi pengiriman</h3>
+        <dl>
+          <div><dt>Token</dt><dd id="cf-token">—</dd></div>
+          <div><dt>Jumlah</dt><dd id="cf-amount">—</dd></div>
+          <div><dt>Ke</dt><dd class="mono" id="cf-to">—</dd></div>
+          <div><dt>Perkiraan biaya</dt><dd id="cf-fee">—</dd></div>
+        </dl>
+        <p class="warn-inline">TESTNET — bukan uang asli. Transaksi ditandatangani di wallet kamu.</p>
+        <div class="row">
+          <button id="btn-send-confirm" class="btn primary" type="button">Konfirmasi &amp; Kirim</button>
+          <button id="btn-send-cancel" class="btn" type="button">Batal</button>
+        </div>
+      </div>
+
+      <div id="send-result" class="result" hidden>
+        <p id="send-result-text"></p>
+        <p><a id="send-result-link" href="#" target="_blank" rel="noopener">Lihat di Solana Explorer (devnet) ↗</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card tabpane" id="tab-terima">
+    <h2>Terima</h2>
+    <div id="receive-empty" class="muted">Hubungkan wallet atau masukkan alamat untuk menampilkan QR terima.</div>
+    <div id="receive-body" hidden>
+      <p>Alamat kamu:</p>
+      <p class="mono address-box" id="recv-address">—</p>
+      <button id="btn-copy-address" class="btn small" type="button">Salin alamat</button>
+      <div class="field-row">
+        <label class="field">
+          <span>Jumlah (opsional)</span>
+          <input id="recv-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Kosongkan = pembayar isi sendiri">
+        </label>
+        <label class="field">
+          <span>Token</span>
+          <select id="recv-token">
+            <option value="SOL">SOL</option>
+            <option value="USDC">USDC (devnet)</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span>Label (nama toko / kamu)</span>
+        <input id="recv-label" type="text" autocomplete="off" value="Solana Pay Demo">
+      </label>
+      <label class="field">
+        <span>Pesan (opsional)</span>
+        <input id="recv-message" type="text" autocomplete="off" placeholder="cth: Pembayaran kopi">
+      </label>
+      <div id="qr-wrap">
+        <div id="qr" aria-label="Kode QR Solana Pay"></div>
+        <p class="hint" id="qr-note" hidden>Pustaka QR gagal dimuat — salin URL di bawah ini.</p>
+      </div>
+      <label class="field">
+        <span>URL Solana Pay</span>
+        <input id="recv-url" type="text" readonly autocomplete="off">
+      </label>
+      <button id="btn-copy-url" class="btn small" type="button">Salin URL</button>
+      <p class="error" id="recv-error" hidden></p>
+    </div>
+  </section>
+
+  <section class="card tabpane" id="tab-riwayat">
+    <div class="row between">
+      <h2>Riwayat Transaksi</h2>
+      <button id="btn-history-refresh" class="btn small" type="button">↻ Muat ulang</button>
+    </div>
+    <div id="history-empty" class="muted">Hubungkan wallet atau masukkan alamat untuk melihat riwayat.</div>
+    <ul id="history-list" class="history" hidden></ul>
+    <p class="error" id="history-error" hidden></p>
+  </section>
+
+  <footer>
+    <p>Jaringan: Solana Devnet · RPC publik <span class="mono">api.devnet.solana.com</span></p>
+    <p>USDC devnet (Circle): <span class="mono">4zMMC9…JgZJDncDU</span> · 6 desimal</p>
+    <p>Demo ini tidak menyimpan private key, seed phrase, atau kata sandi apa pun.</p>
+  </footer>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
