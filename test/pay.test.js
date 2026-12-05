@@ -439,6 +439,9 @@ describe('PWA — service worker', () => {
 // test murni lain tetap jalan.
 import {
   PHANTOM_DEEPLINK_BASE, PHANTOM_CLUSTER, PHANTOM_SESSION_KEYS, PHANTOM_PENDING_SEND_TTL_MS,
+  PHANTOM_PENDING_CONNECT_TTL_MS, PHANTOM_SESSION_TTL_MS,
+  packStoredValue, unpackStoredValue,
+  writePhantomStore, readPhantomStore, removePhantomStore, clearPhantomStores,
   generateDappKeypair, deriveSharedSecret,
   encryptPhantomPayload, decryptPhantomResponse,
   buildPhantomConnectUrl, buildPhantomSignPayload, buildPhantomSignAndSendUrl,
@@ -581,14 +584,150 @@ describe('Phantom deep link — return parsing', () => {
   });
 });
 
-describe('Phantom deep link — session storage keys', () => {
-  it('uses sessionStorage-scoped keys (never localStorage names) and a 15-minute pending-send TTL', () => {
+describe('Phantom deep link — storage keys & TTLs', () => {
+  it('uses konekta:phantom: keys with a TTL per kind of state', () => {
     for (const k of Object.values(PHANTOM_SESSION_KEYS)) {
       assert.match(k, /^konekta:phantom:/, k);
     }
     assert.equal(PHANTOM_PENDING_SEND_TTL_MS, 15 * 60 * 1000);
+    assert.equal(PHANTOM_PENDING_CONNECT_TTL_MS, 10 * 60 * 1000);
+    assert.equal(PHANTOM_SESSION_TTL_MS, 24 * 60 * 60 * 1000);
     assert.ok(PHANTOM_SESSION_KEYS.dappSecret && PHANTOM_SESSION_KEYS.sharedSecret
       && PHANTOM_SESSION_KEYS.session && PHANTOM_SESSION_KEYS.pendingSend);
+  });
+});
+
+// --------------------------------- Phantom deep link — persistence ---------
+// Penyimpanan deep link (diperbaiki 6 Des 2026): localStorage ber-TTL,
+// bukan sessionStorage — supaya kembalian Phantom tetap bisa diproses bila
+// Chrome Android membuang tab asal atau redirect membuka tab baru. Store
+// di sini adalah tiruan in-memory (getItem/setItem/removeItem).
+function fakeStore(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+  };
+}
+
+describe('Phantom deep link — persistence (localStorage + TTL)', () => {
+  const KEY = PHANTOM_SESSION_KEYS.dappSecret;
+  it('packs and unpacks a value with its expiry', () => {
+    const raw = packStoredValue('abc123', 600_000, 1_000_000);
+    const obj = JSON.parse(raw);
+    assert.equal(obj.v, 'abc123');
+    assert.equal(obj.exp, 1_600_000);
+    assert.equal(unpackStoredValue(raw, 1_599_999), 'abc123');
+    assert.equal(unpackStoredValue(raw, 1_600_000), 'abc123'); // tepat di batas masih berlaku
+    assert.equal(unpackStoredValue(raw, 1_600_001), null); // lewat batas -> kedaluwarsa
+  });
+  it('rejects malformed envelopes and raw values', () => {
+    assert.equal(unpackStoredValue('', 1000), null);
+    assert.equal(unpackStoredValue(null, 1000), null);
+    assert.equal(unpackStoredValue('bukan-json', 1000), null);
+    assert.equal(unpackStoredValue('{"v":"x"}', 1000), null); // tanpa exp
+    assert.equal(unpackStoredValue('{"exp":9999}', 1000), null); // tanpa v
+    assert.equal(unpackStoredValue('{"v":"x","exp":"nanti"}', 1000), null); // exp bukan angka
+    assert.equal(unpackStoredValue('plain-raw-value', 1000), null);
+  });
+  it('writes to localStorage and reads it back within TTL', () => {
+    const local = fakeStore();
+    const session = fakeStore();
+    writePhantomStore(local, KEY, 'secret-b58', PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000);
+    assert.equal(
+      readPhantomStore(local, session, KEY, PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000 + 9 * 60_000),
+      'secret-b58',
+    );
+  });
+  it('pending connect state expires after its 10-minute TTL', () => {
+    assert.equal(PHANTOM_PENDING_CONNECT_TTL_MS, 10 * 60 * 1000);
+    const local = fakeStore();
+    const session = fakeStore();
+    writePhantomStore(local, KEY, 'secret-b58', PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000);
+    assert.equal(
+      readPhantomStore(local, session, KEY, PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000 + 10 * 60_000 + 1),
+      null,
+    );
+  });
+  it('falls back to the legacy sessionStorage value when localStorage is empty', () => {
+    const local = fakeStore();
+    const session = fakeStore({ [KEY]: 'legacy-raw-secret' });
+    assert.equal(
+      readPhantomStore(local, session, KEY, PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000),
+      'legacy-raw-secret',
+    );
+  });
+  it('falls back to sessionStorage when the localStorage envelope expired', () => {
+    const local = fakeStore();
+    const session = fakeStore({ [KEY]: 'legacy-raw-secret' });
+    writePhantomStore(local, KEY, 'baru', PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000);
+    assert.equal(
+      readPhantomStore(local, session, KEY, PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000 + 11 * 60_000),
+      'legacy-raw-secret',
+    );
+  });
+  it('returns null when nothing is stored anywhere', () => {
+    assert.equal(readPhantomStore(fakeStore(), fakeStore(), KEY, PHANTOM_PENDING_CONNECT_TTL_MS, 1_000_000), null);
+  });
+  it('connected session persists for 24 hours, then expires', () => {
+    assert.equal(PHANTOM_SESSION_TTL_MS, 24 * 60 * 60 * 1000);
+    const local = fakeStore();
+    const session = fakeStore();
+    const key = PHANTOM_SESSION_KEYS.sharedSecret;
+    writePhantomStore(local, key, 'shared-b58', PHANTOM_SESSION_TTL_MS, 1_000_000);
+    assert.equal(
+      readPhantomStore(local, session, key, PHANTOM_SESSION_TTL_MS, 1_000_000 + 23 * 60 * 60 * 1000),
+      'shared-b58',
+    );
+    assert.equal(
+      readPhantomStore(local, session, key, PHANTOM_SESSION_TTL_MS, 1_000_000 + 24 * 60 * 60 * 1000 + 1),
+      null,
+    );
+  });
+  it('pending send keeps its 15-minute TTL', () => {
+    assert.equal(PHANTOM_PENDING_SEND_TTL_MS, 15 * 60 * 1000);
+    const local = fakeStore();
+    const session = fakeStore();
+    const key = PHANTOM_SESSION_KEYS.pendingSend;
+    writePhantomStore(local, key, '{"token":"SOL"}', PHANTOM_PENDING_SEND_TTL_MS, 1_000_000);
+    assert.equal(
+      readPhantomStore(local, session, key, PHANTOM_PENDING_SEND_TTL_MS, 1_000_000 + 14 * 60_000),
+      '{"token":"SOL"}',
+    );
+    assert.equal(
+      readPhantomStore(local, session, key, PHANTOM_PENDING_SEND_TTL_MS, 1_000_000 + 16 * 60_000),
+      null,
+    );
+  });
+  it('removePhantomStore deletes from both storages', () => {
+    const local = fakeStore({ [KEY]: packStoredValue('a', 600_000, 1_000_000) });
+    const session = fakeStore({ [KEY]: 'legacy' });
+    removePhantomStore(local, session, KEY);
+    assert.equal(local.getItem(KEY), null);
+    assert.equal(session.getItem(KEY), null);
+  });
+  it('clearPhantomStores (disconnect) removes every Phantom key from both storages', () => {
+    const local = fakeStore();
+    const session = fakeStore();
+    for (const k of Object.values(PHANTOM_SESSION_KEYS)) {
+      local.setItem(k, packStoredValue('x', 600_000, 1_000_000));
+      session.setItem(k, 'legacy');
+    }
+    clearPhantomStores(local, session);
+    for (const k of Object.values(PHANTOM_SESSION_KEYS)) {
+      assert.equal(local.getItem(k), null, k);
+      assert.equal(session.getItem(k), null, k);
+    }
+  });
+  it('writePhantomStore returns false when the store is blocked', () => {
+    const blocked = {
+      getItem: () => null,
+      setItem: () => { throw new Error('denied'); },
+      removeItem: () => { throw new Error('denied'); },
+    };
+    assert.equal(writePhantomStore(blocked, KEY, 'x', 600_000, 1_000_000), false);
+    assert.equal(readPhantomStore(blocked, fakeStore(), KEY, 600_000, 1_000_000), null);
   });
 });
 
@@ -665,8 +804,13 @@ describe('Phantom deep link — wiring di index.html dan app.js', () => {
     assert.ok(app.includes('buildPhantomConnectUrl'), 'tidak ada pemakaian buildPhantomConnectUrl');
     assert.ok(app.includes('buildPhantomSignAndSendUrl'), 'tidak ada pemakaian buildPhantomSignAndSendUrl');
     assert.ok(app.includes('clearPhantomSession'), 'disconnect tidak membersihkan sesi Phantom');
-    assert.ok(app.includes('sessionStorage'), 'app.js tidak memakai sessionStorage untuk sesi Phantom');
-    assert.ok(!app.includes('localStorage.setItem(PHANTOM_SESSION_KEYS'), 'sesi Phantom tidak boleh di localStorage');
+    // Sesi Phantom memakai localStorage ber-TTL (bertahan bila tab dibuang
+    // Chrome saat di Phantom); sessionStorage hanya fallback lama.
+    assert.ok(app.includes('readPhantomStore'), 'app.js tidak memakai readPhantomStore (localStorage + fallback)');
+    assert.ok(app.includes('writePhantomStore'), 'app.js tidak memakai writePhantomStore');
+    assert.ok(app.includes('clearPhantomStores'), 'disconnect tidak membersihkan kedua penyimpanan');
+    assert.ok(app.includes('localStorage'), 'sesi Phantom harus memakai localStorage (bertahan antar tab)');
+    assert.ok(app.includes('sessionStorage'), 'sessionStorage harus tetap dipakai sebagai fallback lama');
   });
   it('app.js memulihkan sesi deep link saat muat ulang dan memberi hint deep link bila tidak ada provider', () => {
     assert.ok(app.includes('restorePhantomSession'), 'tidak ada restorePhantomSession');
@@ -681,6 +825,7 @@ describe('PWA — wiring di index.html dan app.js', () => {
   it('index.html links the manifest and sets theme + iOS meta', () => {
     assert.ok(html.includes('<link rel="manifest" href="manifest.webmanifest">'), 'tidak ada link manifest');
     assert.ok(html.includes('<meta name="theme-color" content="#101c2e">'), 'tidak ada theme-color');
+    assert.ok(html.includes('<meta name="color-scheme" content="light">'), 'tidak ada color-scheme light (browser HP bisa menggelapkan desain)');
     assert.ok(html.includes('<link rel="apple-touch-icon" href="icons/icon-192.png">'), 'tidak ada apple-touch-icon');
     assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'), 'tidak ada apple-mobile-web-app-capable');
     assert.ok(html.includes('<meta name="apple-mobile-web-app-title" content="Konekta">'), 'tidak ada apple-mobile-web-app-title');
@@ -715,6 +860,9 @@ describe('Desain — tipografi, tab segmented, hero saldo', () => {
   it('styles.css memakai Plus Jakarta Sans dengan fallback font sistem', () => {
     assert.ok(css.includes('Plus Jakarta Sans'), 'font-family tidak menyebut Plus Jakarta Sans');
     assert.ok(css.includes('-apple-system'), 'tidak ada fallback font sistem');
+  });
+  it('styles.css menetapkan color-scheme light agar browser HP tidak menggelapkan desain', () => {
+    assert.ok(css.includes('color-scheme: light'), 'tidak ada color-scheme: light di :root');
   });
   it('header memakai gradasi yang diawali navy #101c2e (theme_color PWA tetap valid)', () => {
     assert.ok(css.includes('.topbar'), 'tidak ada aturan .topbar');

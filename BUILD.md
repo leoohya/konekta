@@ -278,3 +278,48 @@ Redesign visual saja — tidak ada perilaku, alur, teks, atau logika bisnis yang
 
 - **Font bergantung pada Google Fonts CDN**: bila CDN tidak terjangkau, aplikasi memakai fallback font sistem (tetap tampil normal, hanya bukan Plus Jakarta Sans). Sudah terverifikasi termuat (HTTP 200) dari VM ini.
 - **Render di perangkat sungguhan belum diuji**: desain baru baru diverifikasi di headless Chromium lebar 390px — tampilan di HP fisik (termasuk slider `:has` di Safari lama) belum dicoba.
+
+## Perbaikan deep link Phantom: sesi bertahan saat tab dibuang (Android) — 6 Des 2026 ~00:10 WIB
+
+Bug dilaporkan user dari HP Android sungguhan (screenshot 6 Des 00:00 WIB): setelah ketuk "Hubungkan Wallet", Phantom terbuka dan user menyetujui, tapi saat kembali Konekta menampilkan "Sesi koneksi tidak ditemukan — tab mungkin tertutup saat membuka Phantom. Coba hubungkan lagi." Ini bug kami, bukan kesalahan user.
+
+### Akar masalah (jujur)
+
+Kunci ephemeral dapp (X25519, dibutuhkan untuk mendekripsi balasan Phantom) dan seluruh state deep link disimpan di **sessionStorage, yang hanya hidup di SATU tab**. Di HP Android, membuka aplikasi Phantom sering membuat Chrome membuang tab asal, atau redirect kembali membuka tab baru — di kedua kasus sessionStorage hilang dan kembalian Phantom tidak bisa didekripsi. Bug ini sudah sempat dicatat sebagai risiko di log build deep link ("sessionStorage dihapus browser saat pindah aplikasi"), tapi tidak ditangani sampai user mengalaminya langsung.
+
+Gejala kedua di screenshot yang sama: seluruh halaman tampil gelap (auto-dark oleh browser HP) — desain terang kami di-invert. Juga diperbaiki di sini (bukan dark theme, hanya menghentikan auto-darkening).
+
+### Yang diubah
+
+- `lib/phantom.js`: penyimpanan deep link pindah ke **localStorage ber-TTL** — amplop JSON `{ v, exp }` per nilai, lewat helper `packStoredValue` / `unpackStoredValue` / `writePhantomStore` / `readPhantomStore` / `removePhantomStore` / `clearPhantomStores` (murni, storage di-inject supaya bisa di-test). TTL: pending connect 10 menit (`PHANTOM_PENDING_CONNECT_TTL_MS`), draft kirim tetap 15 menit, sesi terhubung 24 jam (`PHANTOM_SESSION_TTL_MS`). `readPhantomStore` membaca localStorage dulu, lalu sessionStorage sebagai fallback lama (nilai mentah tanpa amplop, ditulis sebelum perbaikan). Secret key ephemeral dapp dihapus dari kedua penyimpanan begitu shared secret terbentuk. Disconnect (`clearPhantomStores`) menghapus semua kunci dari kedua penyimpanan.
+- `app.js`: `savePhantomSession` / `readPhantomSession` / `clearPhantomSession` / `savePendingSend` / `readPendingSend` / `clearPendingSend` / `startPhantomDeeplinkConnect` / `handlePhantomReturn` memakai helper baru. Pesan error bila pending state kedaluwarsa tetap sama seperti sebelumnya ("Sesi koneksi tidak ditemukan — …"). Jalur injected-provider tidak berubah; URL deep link, cluster devnet, dan enkripsi NaCl box tidak berubah.
+- `index.html`: `<meta name="color-scheme" content="light">`.
+- `styles.css`: `color-scheme: light` di `:root` (tanpa dark theme).
+- `sw.js`: `CACHE_VERSION` naik `konekta-v3` → `konekta-v4` supaya pengguna yang sudah meng-install mendapat perbaikan, bukan shell lama dari cache.
+- `test/pay.test.js`: 13 test baru (amplop TTL, fallback sessionStorage, expiry per TTL, hapus dari kedua storage, store diblokir, meta + CSS color-scheme) + perbaikan assertion wiring lama yang masih mengasumsikan sessionStorage saja.
+- `scripts/phantom-check.mjs`: kasus 1/1b/2/3 pindah ke localStorage (amplop TTL); kasus 5 tetap (tidak ada secret di mana pun → error ramah); **kasus 6 baru** — simulasi kegagalan HP sungguhan: secret di-seed ke localStorage lalu `sessionStorage.clear()` (tab dibuang) → kembalian connect tetap terdekripsi dan wallet terhubung.
+- `README.md`: seksi deep link diperbarui (localStorage + TTL, batas baru).
+
+### Test
+
+```
+# tests 95, pass 95, fail 0 (sebelumnya 82)
+```
+
+### Verifikasi Playwright
+
+- `scripts/phantom-check.mjs`: **7/7 kasus lolos, 0 page error** — termasuk kasus 6 baru (tab dibuang, sessionStorage kosong, connect tetap berhasil dari localStorage) dan kasus 5 (tanpa secret di mana pun, error ramah tetap muncul).
+- `scripts/screenshot.mjs`: 6/6, 0 page error (28 respons 429 RPC devnet / CoinGecko, di-retry dan pulih).
+- `scripts/pwa-check.mjs`: lolos (manifest ok, service worker konekta-v4 aktif, 0 page error).
+- Screenshot dibaca langsung: `1-home.png` byte-identik dengan versi redesign (color-scheme fix tidak mengubah render terang); `9-phantom-connected.png` tampil terhubung lewat deep link dengan layout rapi. Karena tidak ada perubahan visual, screenshot 1–7 tidak perlu diunggah ulang; 8/9/10 diambil ulang oleh phantom-check.
+
+### Keamanan
+
+- Sweep secret: bersih — tidak ada API key, private key, atau seed phrase di proyek. Yang disimpan di localStorage hanya keypair X25519 ephemeral milik dapp + token sesi opaque Phantom, semuanya ber-TTL; secret key ephemeral dihapus begitu koneksi berhasil.
+- Tidak ada push ke GitHub / deploy — parent yang mem-publish. File teks yang perlu di-push: `lib/phantom.js`, `app.js`, `index.html`, `styles.css`, `sw.js`, `test/pay.test.js`, `scripts/phantom-check.mjs`, `README.md`, `BUILD.md`. File biner (upload terpisah via browser): `docs/screenshots/8-phantom-connect.png`, `9-phantom-connected.png`, `10-phantom-sign.png` (diambil ulang). `node_modules/` JANGAN di-push.
+
+### Yang belum selesai / batasan (tambahan)
+
+- **Round-trip sungguhan ke aplikasi Phantom di HP user tetap belum teruji end-to-end** — yang terverifikasi adalah simulasi kegagalan yang sama persis (tab dibuang + kembalian terenkripsi) di headless Chromium. Perlu user mencoba lagi dari HP-nya: ketuk "Hubungkan Wallet" → approve di Phantom → kembali terhubung. Bila masih gagal, kemungkinan penyebab lain (mis. Phantom tidak kembali ke redirect link, atau browser menghapus localStorage) perlu diselidiki dari HP tersebut.
+- **localStorage bisa dihapus browser** dalam mode privat / penyimpanan penuh — bila itu terjadi, error ramah yang sama muncul dan user hubungkan lagi. Tidak ada jalan lain tanpa server.
+- **Sesi terhubung kini bertahan 24 jam** di perangkat yang sama — bila HP dipakai bersama, orang lain yang membuka Konekta dalam 24 jam akan melihat wallet terhubung. Disconnect ("Putuskan") menghapusnya segera.

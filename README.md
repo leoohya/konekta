@@ -42,9 +42,9 @@ Deep link memakai protokol resmi Phantom (`https://phantom.app/ul/v1/connect` da
 1. Saat ketuk connect, aplikasi membuat **keypair X25519 ephemeral** (sekali pakai, dibuat di browser kamu) dan membuka Phantom dengan `dapp_encryption_public_key` + `redirect_link` kembali ke aplikasi (`?phantom=connect`).
 2. Phantom kembali dengan `phantom_encryption_public_key`, `nonce`, dan `data` terenkripsi; aplikasi menurunkan shared secret (NaCl box) dan mendekripsi respons → alamat wallet + token sesi.
 3. Saat kirim, transaksi yang sama seperti biasa dibuat di aplikasi, dienkripsi dengan shared secret, dan dikirim ke `v1/signAndSendTransaction` (`?phantom=sign`); Phantom mengembalikan signature terenkripsi, lalu aplikasi menjalankan alur konfirmasi + struk yang sama.
-4. **Yang disimpan**: hanya di **sessionStorage** (hilang bila tab ditutup) — keypair ephemeral dapp, shared secret, token sesi, alamat wallet, dan draft pengiriman yang menunggu tanda tangan (maks 15 menit). **Tidak pernah** private key / seed phrase wallet — aplikasi tidak pernah melihatnya. Secret key ephemeral dapp dihapus begitu koneksi berhasil.
+4. **Yang disimpan**: di **localStorage dengan TTL** — keypair ephemeral dapp (maks 10 menit, dihapus begitu koneksi berhasil), shared secret + token sesi + alamat wallet (maks 24 jam, supaya wallet tetap terhubung bila tab dimuat ulang), dan draft pengiriman yang menunggu tanda tangan (maks 15 menit). sessionStorage hanya dibaca sebagai fallback lama. **Tidak pernah** private key / seed phrase wallet — aplikasi tidak pernah melihatnya.
 5. **Peringatan "Identitas aplikasi ini tidak dapat diverifikasi"** dari Phantom adalah **normal, bukan bug**: Phantom menampilkan itu untuk aplikasi yang belum terverifikasi (seperti demo di GitHub Pages ini). Tetap bisa dihubungkan — periksa saja alamat/nama aplikasi yang tampil sebelum menyetujui.
-6. **Batas**: blockhash transaksi kedaluwarsa ~60–90 detik — bila terlalu lama di Phantom, transaksi ditolak dan kamu bisa coba kirim lagi. Bila tab tertutup saat di Phantom, sesi koneksi hilang dan kembalian tidak bisa didekripsi — aplikasi menampilkan pesan jelas dan kamu hubungkan lagi.
+6. **Batas**: blockhash transaksi kedaluwarsa ~60–90 detik — bila terlalu lama di Phantom, transaksi ditolak dan kamu bisa coba kirim lagi. Sesi koneksi bertahan bila tab dibuang Chrome saat di Phantom (disimpan di localStorage) — error "Sesi koneksi tidak ditemukan" hanya muncul bila kembalian datang lebih dari 10 menit setelah connect, atau penyimpanan browser dibersihkan.
 
 ## Cara mendapatkan SOL devnet gratis
 
@@ -98,11 +98,11 @@ app.js                      logika: wallet (injected + Phantom deep link), saldo
 lib/pay.js                  fungsi murni: base58 (+encode), validasi, konversi, URL Solana Pay, konversi Rp->kripto,
                             kunci rate 60 dtk, parse link tagihan, status struk
 lib/phantom.js              protokol deep link Phantom: URL connect/signAndSendTransaction, enkripsi/dekripsi NaCl box,
-                            parse kembalian (?phantom=connect / ?phantom=sign), kunci sessionStorage
+                            parse kembalian (?phantom=connect / ?phantom=sign), penyimpanan localStorage ber-TTL
 manifest.webmanifest        manifest PWA (nama, warna, ikon)
 sw.js                       service worker: cache app shell saja, API tidak pernah di-cache
 icons/                      ikon PWA: icon-192.png, icon-512.png, maskable-512.png ("K" hijau di navy)
-test/pay.test.js            75 test unit (node --test) — termasuk round-trip enkripsi Phantom (butuh tweetnacl)
+test/pay.test.js            95 test unit (node --test) — termasuk round-trip enkripsi Phantom (butuh tweetnacl)
 package.json                devDependency tweetnacl (hanya untuk test Node) — jalankan `npm install` sekali
 scripts/screenshot.mjs      screenshot Playwright (6 tampilan, data devnet asli)
 scripts/pwa-check.mjs       verifikasi PWA Playwright (manifest, service worker, 0 page error)
@@ -115,7 +115,7 @@ BUILD.md                    log build & verifikasi
 
 ```bash
 npm install                  # sekali saja — tweetnacl (devDependency, hanya untuk test Node)
-node --test test/pay.test.js     # 75 test, semua harus lolos
+node --test test/pay.test.js     # 95 test, semua harus lolos
 node scripts/screenshot.mjs     # 6 screenshot Playwright, 0 page error
 node scripts/pwa-check.mjs      # verifikasi PWA (manifest, service worker), 0 page error
 node scripts/phantom-check.mjs  # verifikasi deep link Phantom (URL keluar + kembalian terenkripsi simulasi), 0 page error

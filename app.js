@@ -14,6 +14,8 @@ import {
 } from './lib/pay.js';
 import {
   PHANTOM_SESSION_KEYS, PHANTOM_PENDING_SEND_TTL_MS,
+  PHANTOM_PENDING_CONNECT_TTL_MS, PHANTOM_SESSION_TTL_MS,
+  writePhantomStore, readPhantomStore, removePhantomStore, clearPhantomStores,
   generateDappKeypair, deriveSharedSecret,
   encryptPhantomPayload, decryptPhantomResponse,
   buildPhantomConnectUrl, buildPhantomSignPayload, buildPhantomSignAndSendUrl,
@@ -181,9 +183,13 @@ async function connectWallet() {
 
 /**
  * Deep-link connect Phantom (docs Phantom: v1/connect).
- * Membuat keypair X25519 ephemeral, menyimpan secret-nya di sessionStorage,
- * lalu membuka https://phantom.app/ul/v1/connect. Phantom kembali ke
- * ?phantom=connect dengan data terenkripsi (ditangani handlePhantomReturn).
+ * Membuat keypair X25519 ephemeral, menyimpan secret-nya di localStorage
+ * (amplop TTL 10 menit — BUKAN sessionStorage: di HP Android, tab asal
+ * sering dibuang Chrome saat aplikasi Phantom dibuka, atau redirect kembali
+ * membuka tab baru, sehingga sessionStorage hilang dan kembalian tidak bisa
+ * didekripsi), lalu membuka https://phantom.app/ul/v1/connect. Phantom
+ * kembali ke ?phantom=connect dengan data terenkripsi (ditangani
+ * handlePhantomReturn).
  */
 function startPhantomDeeplinkConnect() {
   const nacl = naclLib();
@@ -198,9 +204,11 @@ function startPhantomDeeplinkConnect() {
     setError($('wallet-error'), `Gagal membuat kunci sesi: ${e.message}`);
     return;
   }
-  try {
-    sessionStorage.setItem(PHANTOM_SESSION_KEYS.dappSecret, base58Encode(keypair.secretKey));
-  } catch {
+  const stored = writePhantomStore(
+    localStorage, PHANTOM_SESSION_KEYS.dappSecret,
+    base58Encode(keypair.secretKey), PHANTOM_PENDING_CONNECT_TTL_MS,
+  );
+  if (!stored) {
     setError($('wallet-error'), 'Browser memblokir penyimpanan sesi — koneksi deep link tidak bisa dipakai. Coba buka aplikasi ini di browser dalam aplikasi Phantom.');
     return;
   }
@@ -231,66 +239,62 @@ function friendlyWalletError(e) {
 }
 
 // ------------------------------------------------- sesi Phantom (deep link)
-// Sesi deep link disimpan di sessionStorage (bukan localStorage): hilang bila
-// tab ditutup. Isinya hanya keypair X25519 ephemeral milik dapp + token sesi
-// opaque Phantom — TIDAK PERNAH private key / seed phrase wallet.
+// Sesi deep link disimpan di localStorage dengan TTL (bukan sessionStorage):
+// Chrome Android sering membuang tab asal saat aplikasi Phantom dibuka, atau
+// redirect kembali membuka tab baru — sessionStorage yang hanya hidup di
+// satu tab membuat kembalian Phantom tidak bisa didekripsi ("Sesi koneksi
+// tidak ditemukan"). localStorage bertahan antar tab dan muat ulang; TTL
+// membatasi masa berlakunya (pending connect 10 mnt, sesi terhubung 24 jam,
+// draft kirim 15 mnt). sessionStorage tetap dibaca sebagai fallback lama
+// (sesi yang ditulis sebelum perbaikan ini). Isinya hanya keypair X25519
+// ephemeral milik dapp + token sesi opaque Phantom — TIDAK PERNAH private
+// key / seed phrase wallet.
 function savePhantomSession({ publicKey, session, phantomPublicKey, sharedSecret }) {
-  try {
-    sessionStorage.setItem(PHANTOM_SESSION_KEYS.publicKey, publicKey);
-    sessionStorage.setItem(PHANTOM_SESSION_KEYS.session, session);
-    sessionStorage.setItem(PHANTOM_SESSION_KEYS.phantomPublicKey, phantomPublicKey);
-    sessionStorage.setItem(PHANTOM_SESSION_KEYS.sharedSecret, base58Encode(sharedSecret));
-  } catch {
-    // penyimpanan diblokir — sesi hanya hidup di memori sesi ini
-  }
+  writePhantomStore(localStorage, PHANTOM_SESSION_KEYS.publicKey, publicKey, PHANTOM_SESSION_TTL_MS);
+  writePhantomStore(localStorage, PHANTOM_SESSION_KEYS.session, session, PHANTOM_SESSION_TTL_MS);
+  writePhantomStore(localStorage, PHANTOM_SESSION_KEYS.phantomPublicKey, phantomPublicKey, PHANTOM_SESSION_TTL_MS);
+  writePhantomStore(localStorage, PHANTOM_SESSION_KEYS.sharedSecret, base58Encode(sharedSecret), PHANTOM_SESSION_TTL_MS);
 }
 
-/** Baca sesi Phantom tersimpan; null bila tidak lengkap / tidak valid. */
+/** Baca sesi Phantom tersimpan; null bila tidak lengkap / tidak valid / kedaluwarsa. */
 function readPhantomSession() {
+  const publicKey = readPhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.publicKey, PHANTOM_SESSION_TTL_MS);
+  const session = readPhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.session, PHANTOM_SESSION_TTL_MS);
+  const phantomPublicKey = readPhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.phantomPublicKey, PHANTOM_SESSION_TTL_MS);
+  const sharedB58 = readPhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.sharedSecret, PHANTOM_SESSION_TTL_MS);
+  if (!publicKey || !isValidAddress(publicKey) || !session
+    || !phantomPublicKey || !sharedB58) return null;
+  let sharedSecret;
   try {
-    const publicKey = sessionStorage.getItem(PHANTOM_SESSION_KEYS.publicKey);
-    const session = sessionStorage.getItem(PHANTOM_SESSION_KEYS.session);
-    const phantomPublicKey = sessionStorage.getItem(PHANTOM_SESSION_KEYS.phantomPublicKey);
-    const sharedB58 = sessionStorage.getItem(PHANTOM_SESSION_KEYS.sharedSecret);
-    if (!publicKey || !isValidAddress(publicKey) || !session
-      || !phantomPublicKey || !sharedB58) return null;
-    const sharedSecret = base58Decode(sharedB58);
-    if (sharedSecret.length !== 32) return null;
-    return { publicKey, session, phantomPublicKey, sharedSecret };
+    sharedSecret = base58Decode(sharedB58);
   } catch {
     return null;
   }
+  if (sharedSecret.length !== 32) return null;
+  return { publicKey, session, phantomPublicKey, sharedSecret };
 }
 
 function clearPhantomSession() {
-  try {
-    for (const key of Object.values(PHANTOM_SESSION_KEYS)) sessionStorage.removeItem(key);
-  } catch {
-    // abaikan
-  }
+  clearPhantomStores(localStorage, sessionStorage);
 }
 
 /** Draft pengiriman yang menunggu tanda tangan di Phantom (deep link). */
 function savePendingSend(draft) {
-  try {
-    sessionStorage.setItem(PHANTOM_SESSION_KEYS.pendingSend, JSON.stringify({
-      token: draft.token,
-      to: draft.to,
-      amountStr: draft.amountStr,
-      amountUnits: draft.amountUnits.toString(),
-      decimals: draft.decimals,
-      note: draft.note || '',
-      time: Date.now(),
-    }));
-  } catch {
-    // penyimpanan diblokir — kembalian tanda tangan tidak bisa diselesaikan
-  }
+  writePhantomStore(localStorage, PHANTOM_SESSION_KEYS.pendingSend, JSON.stringify({
+    token: draft.token,
+    to: draft.to,
+    amountStr: draft.amountStr,
+    amountUnits: draft.amountUnits.toString(),
+    decimals: draft.decimals,
+    note: draft.note || '',
+    time: Date.now(),
+  }), PHANTOM_PENDING_SEND_TTL_MS);
 }
 
 function readPendingSend() {
+  const raw = readPhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.pendingSend, PHANTOM_PENDING_SEND_TTL_MS);
+  if (!raw) return null;
   try {
-    const raw = sessionStorage.getItem(PHANTOM_SESSION_KEYS.pendingSend);
-    if (!raw) return null;
     const p = JSON.parse(raw);
     if (!p || typeof p !== 'object' || typeof p.to !== 'string'
       || typeof p.amountStr !== 'string' || typeof p.amountUnits !== 'string'
@@ -304,16 +308,13 @@ function readPendingSend() {
 }
 
 function clearPendingSend() {
-  try {
-    sessionStorage.removeItem(PHANTOM_SESSION_KEYS.pendingSend);
-  } catch {
-    // abaikan
-  }
+  removePhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.pendingSend);
 }
 
 /**
  * Pulihkan sesi deep link tersimpan ke state (dipakai saat kembali dari
- * Phantom setelah tanda tangan, dan saat memuat ulang halaman di tab yang sama).
+ * Phantom setelah tanda tangan, dan saat memuat ulang halaman — sesi kini
+ * bertahan 24 jam di localStorage, bukan hanya di tab yang sama).
  * @returns {boolean} true bila sesi berhasil dipulihkan
  */
 function restorePhantomSession() {
@@ -366,7 +367,10 @@ async function handlePhantomReturn() {
   }
   try {
     if (parsed.kind === 'connect') {
-      const secretB58 = sessionStorage.getItem(PHANTOM_SESSION_KEYS.dappSecret);
+      // Secret ephemeral dibaca dari localStorage dulu (bertahan bila tab
+      // asal dibuang Chrome saat di Phantom); sessionStorage hanya fallback
+      // lama. Bila sudah kedaluwarsa (>10 menit), tetap error yang ramah.
+      const secretB58 = readPhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.dappSecret, PHANTOM_PENDING_CONNECT_TTL_MS);
       if (!secretB58) {
         throw new Error('Sesi koneksi tidak ditemukan — tab mungkin tertutup saat membuka Phantom. Coba hubungkan lagi.');
       }
@@ -377,18 +381,15 @@ async function handlePhantomReturn() {
         || typeof data.session !== 'string' || data.session === '') {
         throw new Error('Respons koneksi Phantom tidak valid.');
       }
-      // Simpan sesi; kunci rahasia ephemeral dapp tidak lagi dibutuhkan.
+      // Simpan sesi; kunci rahasia ephemeral dapp tidak lagi dibutuhkan —
+      // hapus dari kedua penyimpanan begitu shared secret terbentuk.
       savePhantomSession({
         publicKey: data.public_key,
         session: data.session,
         phantomPublicKey: parsed.phantomEncryptionPublicKey,
         sharedSecret,
       });
-      try {
-        sessionStorage.removeItem(PHANTOM_SESSION_KEYS.dappSecret);
-      } catch {
-        // abaikan
-      }
+      removePhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.dappSecret);
       state.sharedSecret = sharedSecret;
       state.phantomSession = data.session;
       state.phantomPublicKey = parsed.phantomEncryptionPublicKey;
@@ -1093,7 +1094,7 @@ async function buildSendTransaction(draft) {
 /**
  * Kirim lewat deep link Phantom (v1/signAndSendTransaction): serialisasi
  * transaksi yang sama seperti jalur injected, enkripsi dengan shared secret,
- * simpan draft di sessionStorage (halaman dimuat ulang saat Phantom kembali),
+ * simpan draft di localStorage (halaman dimuat ulang saat Phantom kembali),
  * lalu navigasi ke Phantom. TIDAK PERNAH mengembalikan signature — halaman
  * ini ditinggalkan; signature diterima lewat handlePhantomReturn.
  * Melempar { redirected: true } supaya confirmSend tidak menampilkan error.
@@ -1244,9 +1245,9 @@ async function init() {
   // Kembalian dari aplikasi Phantom (?phantom=connect / ?phantom=sign) harus
   // ditangani PALING AWAL — sebelum pemuatan lain, dan sebelum ?alamat=.
   const phantomReturn = await handlePhantomReturn();
-  // Bila tidak ada kembalian Phantom: pulihkan sesi deep link tersimpan di tab
-  // ini (sesi Phantom tetap berlaku sampai diputus), supaya wallet tidak
-  // terputus hanya karena halaman dimuat ulang.
+  // Bila tidak ada kembalian Phantom: pulihkan sesi deep link tersimpan
+  // (24 jam di localStorage — tetap berlaku sampai diputus atau kedaluwarsa),
+  // supaya wallet tidak terputus hanya karena halaman dimuat ulang.
   if (!phantomReturn && restorePhantomSession()) {
     $('wallet-hint').textContent = 'Terhubung ke Phantom lewat deep link. Transaksi ditandatangani di aplikasi Phantom.';
   }
