@@ -1,10 +1,10 @@
-# BUILD.md — Solana Pay Demo
+# BUILD.md — Konekta
 
 Log build aplikasi demo pembayaran Solana (devnet). Dibangun 5 Des 2026 ~21:21–14:40 WIB atas persetujuan user ("ya nomor 1 boleh", 5 Des 21:21 WIB). BUKAN bagian dari hackathon CoinGecko. Tidak di-deploy/publish ke mana pun.
 
 ## Yang dibuat
 
-Static web app (tanpa backend), Bahasa Indonesia, mobile-first, di `~/workspace/solana-pay-demo/`:
+Static web app (tanpa backend), Bahasa Indonesia, mobile-first, di `~/workspace/konekta/`:
 
 | File | Isi |
 |---|---|

@@ -1,4 +1,4 @@
-# Solana Pay Demo
+# Konekta
 
 Demo pembayaran Solana — kirim & terima **SOL dan USDC** dengan QR Solana Pay dan riwayat transaksi. Aplikasi web statis (tanpa backend), mobile-first, berbahasa Indonesia.
 
@@ -9,7 +9,7 @@ Demo pembayaran Solana — kirim & terima **SOL dan USDC** dengan QR Solana Pay 
 Aplikasi ini memakai ES module, jadi harus disajikan lewat HTTP (tidak bisa dibuka langsung sebagai `file://`):
 
 ```bash
-cd solana-pay-demo
+cd konekta
 python3 -m http.server 8000
 # buka http://localhost:8000 di browser
 ```

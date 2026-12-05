@@ -1,4 +1,4 @@
-// Solana Pay Demo — UI logic (static, no backend, devnet only).
+// Konekta — UI logic (static, no backend, devnet only).
 // Read operations use raw JSON-RPC over fetch (no library needed).
 // Sending needs @solana/web3.js (CDN) to build the transaction; the user's own
 // wallet (Phantom/Solflare) signs it. This app never sees or stores a key.

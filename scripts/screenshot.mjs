@@ -1,4 +1,4 @@
-// Solana Pay Demo — honest screenshots with Playwright's headless Chromium.
+// Konekta — honest screenshots with Playwright's headless Chromium.
 //
 // Serves the app dir on a local port, then takes four real renders of the
 // app's own code (mobile viewport 390x844):
