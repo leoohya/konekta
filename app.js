@@ -793,6 +793,48 @@ async function doSend(draft) {
   return sig; // terkirim tapi belum terkonfirmasi saat dicek — tampilkan signature-nya
 }
 
+// ------------------------------------------------------------ PWA --------
+// Service worker: hanya bila didukung browser dan halaman di HTTPS atau
+// localhost. Kegagalan registrasi TIDAK PERNAH merusak aplikasi — diam-diam
+// dilewati, aplikasi tetap jalan penuh tanpa mode offline.
+function registerServiceWorker() {
+  try {
+    if (!('serviceWorker' in navigator)) return;
+    const host = window.location.hostname;
+    const isSecure = window.location.protocol === 'https:'
+      || host === 'localhost' || host === '127.0.0.1';
+    if (!isSecure) return;
+    navigator.serviceWorker.register('sw.js').catch(() => { /* abaikan */ });
+  } catch {
+    // abaikan — aplikasi tetap jalan tanpa service worker
+  }
+}
+
+// Install prompt: tombol "Install Aplikasi" hanya muncul bila browser
+// mengirim event beforeinstallprompt. Bila event tidak pernah datang
+// (mis. iOS Safari, atau kriteria install belum terpenuhi), tombol tidak
+// muncul dan tidak ada error.
+let deferredInstallPrompt = null;
+function setupInstallPrompt() {
+  const btn = $('btn-install');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    show(btn, true);
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    show(btn, false);
+  });
+  btn.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try { await deferredInstallPrompt.userChoice; } catch { /* abaikan */ }
+    deferredInstallPrompt = null;
+    show(btn, false);
+  });
+}
+
 // ------------------------------------------------------------ tabs & init --
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
@@ -859,6 +901,9 @@ function init() {
   // harga SOL live (CoinGecko publik, tanpa key) + refresh otomatis tiap 60 dtk
   fetchRates();
   setInterval(fetchRates, PRICE_REFRESH_MS);
+  // PWA: service worker + tombol install (gagal diam-diam, tidak merusak aplikasi)
+  registerServiceWorker();
+  setupInstallPrompt();
 }
 
 init();

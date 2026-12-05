@@ -1,6 +1,9 @@
 // Tests for lib/pay.js — run with: node --test test/pay.test.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   USDC_MINT, SOL_DECIMALS, USDC_DECIMALS, COINGECKO_PRICE_URL, QUOTE_TTL_MS,
   base58Decode, isValidAddress,
@@ -359,5 +362,100 @@ describe('extractTxSummary', () => {
   it('throws on a malformed transaction', () => {
     assert.throws(() => extractTxSummary(null, wallet), /tidak valid/);
     assert.throws(() => extractTxSummary({}, wallet), /tidak valid/);
+  });
+});
+
+// ------------------------------------------------------------- PWA ---------
+// Manifest, service worker, dan wiring install — dibaca langsung dari file
+// repo (bukan dari asumsi), supaya perubahan yang merusak langsung ketahuan.
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+/** Baca dimensi PNG dari chunk IHDR (tanpa dependensi): lebar di byte 16-19, tinggi di 20-23 (big-endian). */
+function pngDimensions(path) {
+  const buf = readFileSync(path);
+  assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${path} bukan file PNG`);
+  assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR', `${path} tanpa chunk IHDR`);
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+describe('PWA — manifest', () => {
+  const manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  it('parses and names the app Konekta', () => {
+    assert.equal(manifest.name, 'Konekta');
+    assert.equal(manifest.short_name, 'Konekta');
+    assert.match(manifest.description, /devnet/i);
+  });
+  it('is standalone, portrait, rooted at the app itself', () => {
+    assert.equal(manifest.display, 'standalone');
+    assert.equal(manifest.orientation, 'portrait');
+    assert.equal(manifest.start_url, '.');
+    assert.equal(manifest.scope, '.');
+  });
+  it('uses the app palette for theme and background', () => {
+    assert.equal(manifest.theme_color, '#101c2e'); // header navy (styles.css .topbar)
+    assert.equal(manifest.background_color, '#f4f6f8'); // latar halaman (styles.css --bg)
+  });
+  it('declares the three icons, all present on disk with exact dimensions', () => {
+    const expected = [
+      { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: 'icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ];
+    assert.deepEqual(manifest.icons, expected);
+    for (const icon of expected) {
+      const path = join(ROOT, icon.src);
+      assert.ok(existsSync(path), `${icon.src} tidak ada di disk`);
+      const [w, h] = icon.sizes.split('x').map(Number);
+      assert.deepEqual(pngDimensions(path), { width: w, height: h }, `${icon.src} dimensinya salah`);
+    }
+  });
+});
+
+describe('PWA — service worker', () => {
+  const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
+  it('exists and carries a cache version to bump on updates', () => {
+    assert.match(sw, /const CACHE_VERSION = 'konekta-v\d+'/);
+  });
+  it('caches exactly the app shell (and nothing else)', () => {
+    for (const file of ['index.html', 'app.js', 'styles.css', 'lib/pay.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png']) {
+      assert.ok(sw.includes(`'${file}'`), `sw.js tidak men-cache ${file}`);
+    }
+  });
+  it('never references API hosts — no API response is ever cached', () => {
+    assert.ok(!sw.includes('coingecko'), 'sw.js menyebut CoinGecko');
+    assert.ok(!sw.includes('api.devnet'), 'sw.js menyebut RPC devnet');
+    assert.ok(!sw.includes('jsdelivr') && !sw.includes('cdnjs'), 'sw.js menyebut CDN');
+  });
+  it('serves the shell cache-first and everything else network-only', () => {
+    assert.ok(sw.includes('caches.match'), 'sw.js tidak memakai caches.match (cache-first)');
+    assert.ok(sw.includes('caches.open'), 'sw.js tidak membuka cache');
+    assert.ok(sw.includes('caches.delete'), 'sw.js tidak membersihkan cache lama');
+  });
+});
+
+describe('PWA — wiring di index.html dan app.js', () => {
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  it('index.html links the manifest and sets theme + iOS meta', () => {
+    assert.ok(html.includes('<link rel="manifest" href="manifest.webmanifest">'), 'tidak ada link manifest');
+    assert.ok(html.includes('<meta name="theme-color" content="#101c2e">'), 'tidak ada theme-color');
+    assert.ok(html.includes('<link rel="apple-touch-icon" href="icons/icon-192.png">'), 'tidak ada apple-touch-icon');
+    assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'), 'tidak ada apple-mobile-web-app-capable');
+    assert.ok(html.includes('<meta name="apple-mobile-web-app-title" content="Konekta">'), 'tidak ada apple-mobile-web-app-title');
+  });
+  it('tombol Install ada di kartu Dompet dan tersembunyi secara default', () => {
+    assert.ok(html.includes('id="btn-install"'), 'tidak ada tombol btn-install');
+    assert.match(html, /id="btn-install"[^>]*hidden/, 'tombol Install tidak hidden secara default');
+  });
+  it('app.js mendaftarkan service worker hanya di https/localhost dan gagal diam-diam', () => {
+    assert.ok(app.includes("navigator.serviceWorker.register('sw.js')"), 'tidak ada registrasi service worker');
+    assert.ok(app.includes("'serviceWorker' in navigator"), 'tidak ada pengecekan dukungan service worker');
+    assert.ok(app.includes("window.location.protocol === 'https:'"), 'tidak ada pengecekan https');
+    assert.ok(app.includes("host === 'localhost'"), 'tidak ada pengecualian localhost');
+  });
+  it('app.js menangani beforeinstallprompt dan appinstalled', () => {
+    assert.ok(app.includes("addEventListener('beforeinstallprompt'"), 'tidak ada handler beforeinstallprompt');
+    assert.ok(app.includes("addEventListener('appinstalled'"), 'tidak ada handler appinstalled');
+    assert.ok(app.includes('deferredInstallPrompt.prompt()'), 'tombol Install tidak memanggil prompt()');
   });
 });

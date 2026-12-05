@@ -16,6 +16,22 @@ python3 -m http.server 8000
 
 Butuh koneksi internet: pustaka web3.js dan QRCode.js dimuat dari CDN, data diambil dari RPC devnet publik (`https://api.devnet.solana.com`), dan kurs diambil dari endpoint publik CoinGecko (`https://api.coingecko.com/api/v3/simple/price` — **tanpa API key**).
 
+## Install sebagai aplikasi (PWA)
+
+Konekta bisa di-install di HP seperti aplikasi biasa — ikon di layar utama, dibuka fullscreen tanpa bilah alamat browser:
+
+- **Android (Chrome)**: buka demo di Chrome → menu ⋮ → **Install aplikasi** (atau **Tambahkan ke layar utama**). Bila tombol **"Install Aplikasi"** muncul di kartu Dompet, ketuk itu.
+- **iPhone (Safari)**: buka demo di Safari → tombol **Share** → **Add to Home Screen**.
+- **Desktop (Chrome/Edge)**: ikon install di bilah alamat, atau menu → Install.
+
+Setelah ter-install, aplikasi tetap mengambil harga, saldo, dan riwayat dari jaringan seperti biasa — service worker hanya men-cache file aplikasinya sendiri (agar bisa dibuka cepat / saat offline tampil shell-nya), **tidak pernah** men-cache respons API. Bila ada update aplikasi, versi cache dinaikkan (`CACHE_VERSION` di `sw.js`) supaya perangkat mengambil versi terbaru.
+
+## Connect Phantom di HP
+
+- **Di laptop**: pakai ekstensi Phantom di browser seperti biasa — klik "Hubungkan Wallet".
+- **Di HP**: Chrome/Safari biasa **tidak punya** ekstensi Phantom, jadi tombol connect tidak menemukan wallet. Caranya: buka aplikasi **Phantom** → tab **Browser** di dalam Phantom → tempel link demo Konekta → di sana Phantom menyuntikkan wallet-nya dan tombol "Hubungkan Wallet" jalan seperti di laptop.
+- **Jujur**: meng-install PWA **tidak mengubah** soal wallet — aplikasi yang dibuka dari layar utama tidak punya ekstensi browser, jadi di HP wallet tetap connect lewat browser di dalam aplikasi Phantom. Pengiriman dan tanda tangan tetap terjadi di Phantom, bukan di Konekta.
+
 ## Cara mendapatkan SOL devnet gratis
 
 1. Buka **https://faucet.solana.com** — pilih jaringan **Devnet**, masukkan alamat wallet kamu, lalu klaim (biasanya 2 SOL per permintaan; ada batas harian).
@@ -53,19 +69,25 @@ Kirim saja belum dihitung lunas. Setelah transaksi terkirim, aplikasi memantau s
 index.html                  UI (mobile-first, Indonesia)
 styles.css                  gaya
 app.js                      logika: wallet, saldo, kirim, terima, merchant, riwayat + struk (ES module)
+                            + registrasi service worker & tombol install PWA
 lib/pay.js                  fungsi murni: base58, validasi, konversi, URL Solana Pay, konversi Rp->kripto,
                             kunci rate 60 dtk, parse link tagihan, status struk
-test/pay.test.js            42 test unit (node --test)
+manifest.webmanifest        manifest PWA (nama, warna, ikon)
+sw.js                       service worker: cache app shell saja, API tidak pernah di-cache
+icons/                      ikon PWA: icon-192.png, icon-512.png, maskable-512.png ("K" hijau di navy)
+test/pay.test.js            54 test unit (node --test)
 scripts/screenshot.mjs      screenshot Playwright (6 tampilan, data devnet asli)
-docs/screenshots/           hasil screenshot (1-home, 2-kirim, 3-terima, 4-riwayat, 5-merchant, 6-struk)
+scripts/pwa-check.mjs       verifikasi PWA Playwright (manifest, service worker, 0 page error)
+docs/screenshots/           hasil screenshot (1-home, 2-kirim, 3-terima, 4-riwayat, 5-merchant, 6-struk, 7-pwa)
 BUILD.md                    log build & verifikasi
 ```
 
 ## Test & screenshot
 
 ```bash
-node --test test/pay.test.js     # 42 test, semua harus lolos
+node --test test/pay.test.js     # 54 test, semua harus lolos
 node scripts/screenshot.mjs     # 6 screenshot Playwright, 0 page error
+node scripts/pwa-check.mjs      # verifikasi PWA (manifest, service worker), 0 page error
 ```
 
 Detail verifikasi ada di `BUILD.md`.

@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Konekta — Devnet</title>
 <meta name="description" content="Demo pembayaran Solana (devnet): kirim dan terima SOL & USDC, QR Solana Pay, riwayat transaksi. Bukan uang asli.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#101c2e">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Konekta">
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.2/lib/index.iife.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
@@ -35,6 +40,7 @@
     <div class="row">
       <button id="btn-connect" class="btn primary" type="button">Hubungkan Wallet</button>
       <button id="btn-disconnect" class="btn" type="button" hidden>Putuskan</button>
+      <button id="btn-install" class="btn" type="button" hidden>⬇ Install Aplikasi</button>
     </div>
     <p class="hint" id="wallet-hint">Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.</p>
     <div class="divider"><span>atau lihat alamat (hanya baca)</span></div>

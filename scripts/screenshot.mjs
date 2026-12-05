@@ -57,6 +57,8 @@ const MIME = {
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
 };
 
 const server = createServer(async (req, res) => {

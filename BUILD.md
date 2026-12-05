@@ -122,3 +122,55 @@ node scripts/screenshot.mjs
 - **Notifikasi push TIDAK termasuk**: tidak ada server, jadi tidak ada push notification. Struk hanya tampil di dalam aplikasi.
 - **"Kunci rate" adalah kuotasi 60 detik**, bukan kunci on-chain; harga bisa berubah saat re-quote.
 - CoinGecko publik bisa rate-limit (429) dari IP bersama — aplikasi retry 3× lalu menampilkan "harga tidak tersedia".
+
+---
+
+## Upgrade PWA (installable) — 5 Des 2026 ~22:33 WIB
+
+Dibangun atas persetujuan user ("ya", 5 Des 22:32 WIB) setelah user bertanya apakah Konekta bisa dijadikan aplikasi dan connect ke Phantom wallet. Tetap devnet saja, tanpa backend, tanpa API key.
+
+### Yang ditambah
+
+| File / perubahan | Isi |
+|---|---|
+| `manifest.webmanifest` (baru) | name/short_name "Konekta", deskripsi Indonesia (devnet, bukan uang asli), start_url/scope ".", display "standalone", orientation "portrait", theme_color `#101c2e` (header navy), background_color `#f4f6f8` (latar halaman), 3 ikon |
+| `icons/icon-192.png`, `icons/icon-512.png`, `icons/maskable-512.png` (baru) | Huruf "K" hijau `#19a974` datar di latar navy `#101c2e` penuh, tanpa teks lain. Digambar dengan kode (PIL + DejaVu Sans Bold, supersample 4× lalu LANCZOS) — bukan logo dari web. Maskable: K lebih kecil (50% canvas), aman di safe zone tengah 80% |
+| `sw.js` (baru) | `CACHE_VERSION = 'konekta-v1'`. Install: cache app shell (index.html, app.js, styles.css, lib/pay.js, manifest, 3 ikon). Activate: hapus cache lama. Fetch: shell cache-first + fallback jaringan; selain shell (CoinGecko, RPC, CDN) network-first dan **tidak pernah di-cache** (sw.js tidak menyebut host API mana pun — dicek test) |
+| `index.html` | `<link rel="manifest">`, `<meta name="theme-color" content="#101c2e">`, apple-touch-icon → icon-192.png, apple-mobile-web-app-capable + apple-mobile-web-app-title "Konekta". Tombol "⬇ Install Aplikasi" (`#btn-install`, hidden default) di kartu Dompet |
+| `app.js` | `registerServiceWorker()`: hanya bila `navigator.serviceWorker` ada dan halaman di https/localhost; gagal registrasi di-catch diam-diam — aplikasi tetap jalan. `setupInstallPrompt()`: `beforeinstallprompt` → tampilkan tombol, klik → `prompt()`; `appinstalled` → sembunyikan tombol. Bila event tidak pernah datang, tidak ada tombol dan tidak ada error |
+| `scripts/pwa-check.mjs` (baru) | Verifikasi PWA Playwright: manifest HTTP 200 + valid, service worker terdaftar & aktif, 0 page error, catat apakah beforeinstallprompt muncul, screenshot `7-pwa.png` |
+| `scripts/screenshot.mjs` | MIME map ditambah `.webmanifest` → `application/manifest+json` dan `.png` → `image/png` (server lokal sebelumnya menyajikan keduanya sebagai octet-stream) |
+| `README.md` | Seksi "Install sebagai aplikasi (PWA)" (Android Chrome / iPhone Safari / desktop) dan "Connect Phantom di HP" (buka link di browser dalam aplikasi Phantom) + struktur proyek diperbarui |
+
+### Test
+
+```
+node --test test/pay.test.js
+# tests 54, pass 54, fail 0 (14 suite; sebelumnya 42)
+```
+
+12 test PWA baru: manifest ter-parse (nama, display standalone, portrait, start/scope, warna palette), 3 ikon sesuai deklarasi + ada di disk + dimensi PNG persis (dibaca dari chunk IHDR, tanpa dependensi), sw.js punya `CACHE_VERSION` + men-cache tepat app shell + tidak menyebut host API, index.html punya link manifest + theme-color + meta iOS + tombol Install hidden, app.js mendaftarkan SW hanya di https/localhost + menangani beforeinstallprompt/appinstalled.
+
+### Verifikasi Playwright (scripts/pwa-check.mjs)
+
+```
+manifest ok: name="Konekta", display=standalone, icons=3
+service worker ok: state=activated, scope=http://localhost:8902/
+beforeinstallprompt fired: false; tombol Install terlihat: false
+screenshot ok: 7-pwa.png
+pwa check ok: 0 page errors
+```
+
+- `7-pwa.png`: tab Saldo tampil rapi (alamat demo read-only, 5 tab). **Jujur: event `beforeinstallprompt` TIDAK muncul di headless Chromium** — itu perilaku normal di browser uji (kriteria install belum terpenuhi di sana), bukan kegagalan: tombol Install tetap tersembunyi dan tidak ada error. Alur tombol Install (muncul → prompt → sembunyi setelah ter-install) hanya tercover test unit (handler terdaftar), belum pernah terlihat di browser sungguhan.
+- Tidak ada transaksi yang dikirim selama verifikasi.
+
+### Keamanan
+
+- Sweep secret: bersih — tidak ada API key, private key, atau seed phrase di proyek. Satu-satunya kemunculan kata "key"/"secret" adalah komentar peringatan dan test yang MEMASTIKAN URL CoinGecko tidak mengandung key.
+- Tidak ada push ke GitHub / deploy — parent yang mem-publish (3 ikon PNG bersifat biner, di-upload terpisah).
+
+### Yang belum selesai / batasan (tambahan)
+
+- **Install di HP sungguhan belum diuji**: manifest + SW + tombol install terverifikasi di headless Chromium (localhost), tapi install nyata di Android Chrome / iPhone Safari belum pernah dicoba — user harus mencobanya sendiri dari demo live (butuh HTTPS — GitHub Pages sudah HTTPS).
+- **Connect Phantom di HP belum diuji end-to-end**: jalurnya (buka link di browser dalam aplikasi Phantom → tombol Hubungkan Wallet) didokumentasikan di README, tapi belum pernah dicoba dengan Phantom sungguhan di HP.
+- **Cache-first pada index.html**: pengguna yang sudah meng-install bisa melihat versi lama sampai `CACHE_VERSION` dinaikkan dan SW baru ter-install. Naikkan versi di `sw.js` setiap kali ada perubahan file shell.
