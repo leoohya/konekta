@@ -105,9 +105,11 @@ async function copyText(text, btn) {
     document.execCommand('copy'); ta.remove();
   }
   if (btn) {
-    const old = btn.textContent;
+    // Simpan innerHTML (bukan textContent) supaya ikon SVG di dalam tombol
+    // ikut kembali setelah feedback "Disalin ✓" selesai.
+    const old = btn.innerHTML;
     btn.textContent = 'Disalin ✓';
-    setTimeout(() => { btn.textContent = old; }, 1500);
+    setTimeout(() => { btn.innerHTML = old; }, 1500);
   }
 }
 

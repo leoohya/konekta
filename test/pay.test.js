@@ -701,3 +701,52 @@ describe('PWA — wiring di index.html dan app.js', () => {
     assert.ok(app.includes('deferredInstallPrompt.prompt()'), 'tombol Install tidak memanggil prompt()');
   });
 });
+
+// ------------------------------------------- Desain (redesign visual) ----
+// Hanya memeriksa wiring desain (font, tab segmented, hero saldo) —
+// tampilan akhir diverifikasi lewat screenshot Playwright, bukan di sini.
+describe('Desain — tipografi, tab segmented, hero saldo', () => {
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const css = readFileSync(join(ROOT, 'styles.css'), 'utf8');
+  it('index.html memuat Plus Jakarta Sans dari Google Fonts', () => {
+    assert.ok(html.includes('fonts.googleapis.com/css2?family=Plus+Jakarta+Sans'), 'tidak ada link Google Fonts Plus Jakarta Sans');
+    assert.ok(html.includes('fonts.gstatic.com'), 'tidak ada preconnect fonts.gstatic.com');
+  });
+  it('styles.css memakai Plus Jakarta Sans dengan fallback font sistem', () => {
+    assert.ok(css.includes('Plus Jakarta Sans'), 'font-family tidak menyebut Plus Jakarta Sans');
+    assert.ok(css.includes('-apple-system'), 'tidak ada fallback font sistem');
+  });
+  it('header memakai gradasi yang diawali navy #101c2e (theme_color PWA tetap valid)', () => {
+    assert.ok(css.includes('.topbar'), 'tidak ada aturan .topbar');
+    const topbar = css.slice(css.indexOf('.topbar'), css.indexOf('.topbar') + 400);
+    assert.ok(topbar.includes('linear-gradient'), 'header bukan gradasi');
+    assert.ok(topbar.includes('#101c2e'), 'gradasi header tidak diawali #101c2e');
+  });
+  it('tab memakai segmented control: slider + ikon SVG di tiap tab', () => {
+    assert.ok(html.includes('class="tab-slider"'), 'tidak ada elemen .tab-slider');
+    assert.ok(css.includes('.tab-slider'), 'tidak ada aturan .tab-slider');
+    for (const tab of ['saldo', 'kirim', 'terima', 'merchant', 'riwayat']) {
+      assert.ok(css.includes(`.tabs:has(.tab[data-tab="${tab}"].active)`), `tidak ada aturan :has untuk tab ${tab}`);
+      assert.ok(html.includes(`data-tab="${tab}"`), `tidak ada tombol tab ${tab}`);
+    }
+    const nav = html.slice(html.indexOf('<nav class="tabs"'), html.indexOf('</nav>'));
+    assert.equal((nav.match(/<svg/g) || []).length, 5, 'tiap tab harus punya 1 ikon SVG');
+  });
+  it('saldo memakai hero gradasi (balance-list punya class balance-hero)', () => {
+    assert.ok(html.includes('id="balance-list" class="balance-hero"'), 'balance-list bukan hero');
+    assert.ok(css.includes('.balance-hero'), 'tidak ada aturan .balance-hero');
+    assert.ok(css.includes('.balance-hero .balance-row:first-child .token-amount'), 'angka SOL hero tidak diperbesar');
+  });
+  it('tombol aksi punya ikon SVG (salin, muat ulang, install)', () => {
+    for (const id of ['btn-copy-address', 'btn-copy-url', 'btn-copy-bill-url', 'btn-bill-requote', 'btn-refresh', 'btn-price-refresh', 'btn-history-refresh', 'btn-install']) {
+      const start = html.indexOf(`id="${id}"`);
+      assert.ok(start >= 0, `tidak ada tombol ${id}`);
+      const btn = html.slice(start, html.indexOf('</button>', start));
+      assert.ok(btn.includes('<svg'), `tombol ${id} tidak punya ikon SVG`);
+    }
+  });
+  it('copyText menyimpan innerHTML supaya ikon tombol salin kembali setelah "Disalin ✓"', () => {
+    const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+    assert.ok(app.includes('btn.innerHTML = old'), 'copyText tidak memulihkan innerHTML tombol');
+  });
+});

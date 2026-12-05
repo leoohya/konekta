@@ -243,3 +243,38 @@ phantom check ok: 0 page errors
 - **Peringatan "identitas tidak dapat diverifikasi"** akan muncul di Phantom untuk demo GitHub Pages ini (aplikasi belum terverifikasi) — normal, bukan bug; didokumentasikan di README.
 - **Sesi deep link tidak bertahan antar tab**: sessionStorage hanya hidup di tab yang sama; buka tab baru → hubungkan lagi.
 - **Kirim USDC + bayar-dari-link lewat deep link** memakai jalur `doSend` yang sama (transaksi dibangun identik, lalu dienkripsi) — tapi baru diuji untuk SOL di check; USDC end-to-end lewat deep link belum dicoba (sama seperti jalur injected: butuh USDC devnet + wallet sungguhan).
+
+## Redesign UI (fintech modern) — 5 Des 2026 ~23:40 WIB
+
+Redesign visual saja — tidak ada perilaku, alur, teks, atau logika bisnis yang berubah.
+
+### Yang ditambah/diubah
+
+- `index.html`: font Plus Jakarta Sans (Google Fonts CDN + preconnect); logo header "◎" → "K" (sesuai ikon PWA); tab memakai segmented control (elemen `.tab-slider` + ikon SVG inline di tiap tab: dompet/kirim/QR/toko/jam); tab Saldo direstruktur — hero saldo (`#balance-list` jadi `.balance-hero`) di atas, kotak harga SOL di bawahnya dengan titik "live"; tombol aksi (salin, muat ulang, perbarui rate, install) memakai ikon SVG; h2 "Dompet" memakai ikon dompet. Semua id/class yang dipakai `app.js` dan script verifikasi dipertahankan.
+- `styles.css` (tulis ulang): gradasi header navy → hijau (diawali `#101c2e`, `theme_color` manifest tidak berubah); kartu berbayangan lembut, radius 18px; tombol utama bergradasi hijau + efek tekan; input dengan focus ring hijau; pil status berlatar lembut; transisi 150–200ms; animasi masuk panel (dimatikan oleh `prefers-reduced-motion`); target sentuh minimal 44px.
+- `app.js`: satu perubahan kecil — `copyText` menyimpan `innerHTML` (bukan `textContent`) supaya ikon SVG di tombol salin kembali setelah feedback "Disalin ✓". Perilaku identik.
+- `sw.js`: `CACHE_VERSION` naik `konekta-v2` → `konekta-v3` supaya pengguna yang sudah meng-install mendapat desain baru (bukan styles.css lama dari cache).
+- `test/pay.test.js`: 7 test desain baru (font, gradasi header, slider + `:has` per tab, hero saldo, ikon tombol aksi, `copyText` innerHTML).
+
+### Test
+
+```
+# tests 82, pass 82, fail 0 (21 suite; sebelumnya 75)
+```
+
+### Verifikasi Playwright (scripts/screenshot.mjs + pwa-check + phantom-check)
+
+- `scripts/screenshot.mjs`: 6/6, 0 page error (21 respons 429 RPC devnet / CoinGecko, di-retry dan pulih).
+- `scripts/pwa-check.mjs`: lolos (manifest ok, service worker aktif, 0 page error). `scripts/phantom-check.mjs`: 6/6 kasus lolos, 0 page error.
+- Semua screenshot diambil ulang dan dibaca langsung: header gradasi + logo K, tab segmented dengan pil bergeser (dicek di Saldo dan Merchant), hero saldo, kotak harga dengan titik live, Merchant + QR, struk "Lunas", tampilan deep link Phantom — layout rapi, tidak ada teks terpotong atau tumpang tindih.
+- Dua masalah layout ditemukan lewat screenshot dan diperbaiki: (1) baris saldo berdampingan membuat angka SOL panjang terlipat aneh ("Solana · devnet" terpotong jadi "Solana / . / devnet") — baris saldo diubah jadi tumpukan vertikal (label di atas, angka di bawah) dan angka hero diturunkan 32px → 26px supaya "12688.191695678 SOL" muat satu baris; (2) alamat terpotong di status Dompet terlipat di tengah karakter ("…gQ25Y" + "b" menggantung) — `#wallet-status .mono` diberi `white-space: nowrap`.
+
+### Keamanan
+
+- Sweep secret: bersih — tidak ada API key, private key, atau seed phrase di proyek. Satu-satunya hit adalah test yang memastikan URL CoinGecko tidak mengandung key.
+- Tidak ada push ke GitHub / deploy — parent yang mem-publish. File teks yang perlu di-push: `index.html`, `styles.css`, `app.js`, `sw.js`, `test/pay.test.js`, `README.md`, `BUILD.md`. File biner (upload terpisah via browser): `docs/screenshots/` (1–10, semuanya diambil ulang).
+
+### Yang belum selesai / batasan (tambahan)
+
+- **Font bergantung pada Google Fonts CDN**: bila CDN tidak terjangkau, aplikasi memakai fallback font sistem (tetap tampil normal, hanya bukan Plus Jakarta Sans). Sudah terverifikasi termuat (HTTP 200) dari VM ini.
+- **Render di perangkat sungguhan belum diuji**: desain baru baru diverifikasi di headless Chromium lebar 390px — tampilan di HP fisik (termasuk slider `:has` di Safari lama) belum dicoba.

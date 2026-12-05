@@ -65,6 +65,17 @@ Deep link memakai protokol resmi Phantom (`https://phantom.app/ul/v1/connect` da
 
 Kirim saja belum dihitung lunas. Setelah transaksi terkirim, aplikasi memantau signature di RPC devnet (`getSignatureStatuses`) sampai ~60 detik: bila statusnya `confirmed`/`finalized`, struk berbunyi **"Lunas — terkonfirmasi on-chain"**; bila waktu habis, struk berbunyi **"Terkirim — menunggu konfirmasi"** dan bisa diperiksa lagi nanti dari tab Riwayat.
 
+## Desain
+
+Tampilan bergaya fintech modern, tetap dengan merek yang sama (navy `#101c2e` + hijau `#19a974`, sesuai ikon "K"):
+
+- **Header**: gradasi navy → hijau (diawali `#101c2e`, jadi `theme_color` PWA tidak berubah), logo "K", pill kuning "DEVNET · BUKAN UANG ASLI" tetap menonjol.
+- **Tipografi**: Plus Jakarta Sans dari Google Fonts CDN, dengan fallback font sistem bila CDN tidak terjangkau (aplikasi tetap tampil normal saat offline).
+- **Hero saldo**: kartu gradasi navy-hijau dengan angka SOL besar; harga SOL live (IDR/USD) di bawahnya dengan titik "live" berdenyut.
+- **Tab**: segmented control — satu wadah membulat dengan pil aktif navy yang bergeser (CSS `:has`, tanpa JS; browser lama tanpa `:has` memakai latar navy pada tab aktif sebagai fallback), ikon SVG + label di tiap tab.
+- **Kartu & tombol**: kartu putih berbayangan lembut, sudut membulat besar; tombol utama bergradasi hijau dengan efek tekan; input dengan focus ring hijau; pill status ("Lunas" hijau, "Menunggu" kuning, "Gagal" merah) berlatar lembut.
+- **Sentuhan**: target sentuh minimal 44px, transisi 150–200ms saat pindah tab dan menekan tombol, animasi masuk panel yang halus (dimatikan bila pengguna mengaktifkan `prefers-reduced-motion`).
+
 ## Catatan teknis
 
 - **USDC devnet** (Circle): `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`, 6 desimal. (Perhatian: alamat 42-karakter `…JgZJDnc` yang kadang beredar itu salah — kurang dua karakter `DU` — dan ditolak RPC.)

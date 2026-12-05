@@ -11,6 +11,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Konekta">
 <link rel="stylesheet" href="styles.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/tweetnacl@1.0.3/nacl.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.2/lib/index.iife.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
@@ -18,7 +21,7 @@
 <body>
 <header class="topbar">
   <div class="brand">
-    <div class="logo" aria-hidden="true">◎</div>
+    <div class="logo" aria-hidden="true">K</div>
     <div>
       <h1>Konekta</h1>
       <p class="subtitle">Kirim &amp; terima SOL dan USDC</p>
@@ -36,12 +39,12 @@
   </section>
 
   <section class="card" id="wallet-card">
-    <h2>Dompet</h2>
+    <h2><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Dompet</h2>
     <div id="wallet-status" class="muted">Belum terhubung.</div>
     <div class="row">
       <button id="btn-connect" class="btn primary" type="button">Hubungkan Wallet</button>
       <button id="btn-disconnect" class="btn" type="button" hidden>Putuskan</button>
-      <button id="btn-install" class="btn" type="button" hidden>⬇ Install Aplikasi</button>
+      <button id="btn-install" class="btn" type="button" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Install Aplikasi</button>
     </div>
     <p class="hint" id="wallet-hint">Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.</p>
     <p class="hint" id="phantom-status" hidden></p>
@@ -59,32 +62,21 @@
   </section>
 
   <nav class="tabs" role="tablist" aria-label="Menu">
-    <button class="tab active" data-tab="saldo" role="tab" type="button">Saldo</button>
-    <button class="tab" data-tab="kirim" role="tab" type="button">Kirim</button>
-    <button class="tab" data-tab="terima" role="tab" type="button">Terima</button>
-    <button class="tab" data-tab="merchant" role="tab" type="button">Merchant</button>
-    <button class="tab" data-tab="riwayat" role="tab" type="button">Riwayat</button>
+    <span class="tab-slider" aria-hidden="true"></span>
+    <button class="tab active" data-tab="saldo" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Saldo</button>
+    <button class="tab" data-tab="kirim" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>Kirim</button>
+    <button class="tab" data-tab="terima" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M21 14v.01M14 21v.01M21 21v.01"/></svg>Terima</button>
+    <button class="tab" data-tab="merchant" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>Merchant</button>
+    <button class="tab" data-tab="riwayat" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Riwayat</button>
   </nav>
 
   <section class="card tabpane active" id="tab-saldo">
     <div class="row between">
       <h2>Saldo</h2>
-      <button id="btn-refresh" class="btn small" type="button">↻ Muat ulang</button>
-    </div>
-    <div class="price-box">
-      <div class="row between" style="margin-top:0">
-        <div>
-          <div class="token-name">Harga SOL</div>
-          <div class="token-sub">Data by CoinGecko · diperbarui otomatis tiap 60 dtk</div>
-        </div>
-        <button id="btn-price-refresh" class="btn small" type="button">↻ Harga</button>
-      </div>
-      <div class="price-values" id="price-values">Memuat harga…</div>
-      <p class="hint" id="price-updated"></p>
-      <p class="error" id="price-error" hidden></p>
+      <button id="btn-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Muat ulang</button>
     </div>
     <div id="balance-empty" class="muted">Hubungkan wallet atau masukkan alamat untuk melihat saldo.</div>
-    <div id="balance-list" hidden>
+    <div id="balance-list" class="balance-hero" hidden>
       <div class="balance-row">
         <div>
           <div class="token-name">SOL</div>
@@ -100,6 +92,18 @@
         <div class="token-amount" id="bal-usdc">—</div>
       </div>
       <p class="hint">Alamat: <a id="addr-link" class="mono" href="#" target="_blank" rel="noopener">—</a></p>
+    </div>
+    <div class="price-box">
+      <div class="row between" style="margin-top:0">
+        <div>
+          <div class="token-name"><span class="live-dot" aria-hidden="true"></span>Harga SOL</div>
+          <div class="token-sub">Data by CoinGecko · diperbarui otomatis tiap 60 dtk</div>
+        </div>
+        <button id="btn-price-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Harga</button>
+      </div>
+      <div class="price-values" id="price-values">Memuat harga…</div>
+      <p class="hint" id="price-updated"></p>
+      <p class="error" id="price-error" hidden></p>
     </div>
     <p class="error" id="balance-error" hidden></p>
   </section>
@@ -233,8 +237,8 @@
           <input id="bill-url" type="text" readonly autocomplete="off">
         </label>
         <div class="row">
-          <button id="btn-copy-bill-url" class="btn small" type="button">Salin link</button>
-          <button id="btn-bill-requote" class="btn small" type="button">Perbarui rate</button>
+          <button id="btn-copy-bill-url" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1-2-2h9a2 2 0 0 1 2 2v1"/></svg>Salin link</button>
+          <button id="btn-bill-requote" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Perbarui rate</button>
         </div>
         <p class="hint">Data by CoinGecko · Tagihan dibayar ke alamat wallet kamu (devnet, bukan uang asli).</p>
       </div>
@@ -247,7 +251,7 @@
     <div id="receive-body" hidden>
       <p>Alamat kamu:</p>
       <p class="mono address-box" id="recv-address">—</p>
-      <button id="btn-copy-address" class="btn small" type="button">Salin alamat</button>
+      <button id="btn-copy-address" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Salin alamat</button>
       <div class="field-row">
         <label class="field">
           <span>Jumlah (opsional)</span>
@@ -277,7 +281,7 @@
         <span>URL Solana Pay</span>
         <input id="recv-url" type="text" readonly autocomplete="off">
       </label>
-      <button id="btn-copy-url" class="btn small" type="button">Salin URL</button>
+      <button id="btn-copy-url" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Salin URL</button>
       <p class="error" id="recv-error" hidden></p>
     </div>
   </section>
@@ -285,7 +289,7 @@
   <section class="card tabpane" id="tab-riwayat">
     <div class="row between">
       <h2>Riwayat Transaksi</h2>
-      <button id="btn-history-refresh" class="btn small" type="button">↻ Muat ulang</button>
+      <button id="btn-history-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Muat ulang</button>
     </div>
     <h3 class="subhead">Struk Pembayaran</h3>
     <div id="receipt-empty" class="muted">Belum ada struk — struk muncul di sini setelah kamu mengirim pembayaran.</div>

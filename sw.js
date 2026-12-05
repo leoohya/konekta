@@ -3,7 +3,7 @@
 // (CoinGecko, RPC Solana, CDN) — harga, saldo, dan riwayat selalu dari jaringan.
 // Naikkan CACHE_VERSION setiap kali ada perubahan pada file shell agar
 // pengguna mendapat versi terbaru (index.html ikut cache-first).
-const CACHE_VERSION = 'konekta-v2';
+const CACHE_VERSION = 'konekta-v3';
 const CACHE_NAME = `konekta-shell-${CACHE_VERSION}`;
 const SHELL = [
   './',
