@@ -2,6 +2,11 @@
    Desain fintech modern: navy #101c2e + hijau #19a974 (sama dengan ikon K),
    Plus Jakarta Sans (Google Fonts, fallback font sistem bila CDN tidak terjangkau). */
 * { box-sizing: border-box; }
+
+/* Atribut [hidden] harus selalu menang atas display author (mis. .btn yang
+ * inline-flex) — tanpanya tombol "Putuskan"/"Install Aplikasi" tetap tampil
+ * walau hidden=true (bug lama: tombol Putuskan terlihat saat wallet putus). */
+[hidden] { display: none !important; }
 :root {
   color-scheme: light; /* cegah browser HP menggelapkan otomatis desain terang ini */
   --bg: #f4f6f8;
@@ -59,6 +64,60 @@ button, input, select { font-family: inherit; }
   padding: 6px 10px; border-radius: 999px; white-space: nowrap;
   box-shadow: 0 2px 10px rgba(0, 0, 0, .3);
 }
+
+/* ------------------------------------------------------------ filter jaringan */
+/* Filter jaringan di header: segmented control kecil (Devnet / Testnet /
+   Mainnet) + pill status jaringan aktif di bawahnya. Warna per jaringan:
+   devnet hijau, testnet kuning/oranye, mainnet merah. */
+.network-box {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 7px;
+  margin-left: auto;
+}
+.network-filter {
+  display: flex; gap: 0; padding: 3px;
+  background: rgba(255, 255, 255, .14);
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 999px;
+}
+.net-btn {
+  appearance: none; border: 0; background: transparent; color: #c3d2e2;
+  font-size: 12px; font-weight: 800; padding: 6px 12px; min-height: 32px;
+  border-radius: 999px; cursor: pointer; white-space: nowrap;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.net-btn.active[data-network="devnet"] { background: #19a974; color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.net-btn.active[data-network="testnet"] { background: #f59e0b; color: #3a2f00; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.net-btn.active[data-network="mainnet"] { background: #dc2626; color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.net-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.network-pill {
+  font-size: 11px; font-weight: 800; letter-spacing: .04em;
+  padding: 6px 10px; border-radius: 999px; white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .3);
+}
+.network-pill.pill-devnet { background: #19a974; color: #fff; }
+.network-pill.pill-testnet { background: #f59e0b; color: #3a2f00; }
+.network-pill.pill-mainnet { background: #dc2626; color: #fff; }
+@media (max-width: 420px) {
+  .network-box { width: 100%; align-items: stretch; }
+  .network-filter { justify-content: space-between; }
+  .net-btn { flex: 1; }
+  .network-pill { text-align: center; }
+}
+
+/* Kotak peringatan merah untuk mainnet (uang asli) — menggantikan kuning. */
+.card.warn.mainnet { background: #fde8e8; border-color: #f5a3a3; }
+.card.warn.mainnet strong { color: #b91c1c; }
+
+/* Panel konfirmasi ekstra mainnet + tombol bahaya merah. */
+.confirm.danger { background: #fde8e8; border-color: #f5a3a3; }
+.confirm.danger h3 { color: #b91c1c; }
+.warn-inline.danger { color: #991b1b; }
+.btn.danger {
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  border-color: transparent; color: #fff;
+  box-shadow: 0 4px 14px rgba(220, 38, 38, .35);
+}
+.btn.danger:active { box-shadow: 0 2px 8px rgba(220, 38, 38, .3); }
 
 /* ------------------------------------------------------------ layout ----- */
 main { max-width: 520px; margin: 0 auto; padding: 14px 14px 40px; }

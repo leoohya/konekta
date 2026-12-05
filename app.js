@@ -1,9 +1,10 @@
-// Konekta — UI logic (static, no backend, devnet only).
+// Konekta — UI logic (static, no backend; Devnet / Testnet / Mainnet).
 // Read operations use raw JSON-RPC over fetch (no library needed).
 // Sending needs @solana/web3.js (CDN) to build the transaction; the user's own
 // wallet (Phantom/Solflare) signs it. This app never sees or stores a key.
 import {
-  DEVNET_RPC, USDC_MINT, USDC_DECIMALS, SOL_DECIMALS, COINGECKO_PRICE_URL,
+  USDC_DECIMALS, SOL_DECIMALS, COINGECKO_PRICE_URL,
+  NETWORKS, NETWORK_IDS, DEFAULT_NETWORK_ID, isValidNetworkId, getNetwork,
   isValidAddress, validateAmount, toBaseUnits, fromBaseUnits, lamportsToSol, formatSol,
   isSufficientBalance, buildSolanaPayUrl, parseBillLink, shortAddress,
   base58Decode, base58Encode,
@@ -32,6 +33,7 @@ const ATA_RENT_LAMPORTS = 2_039_280n; // rent-exempt minimum for a token account
 const $ = (id) => document.getElementById(id);
 
 const state = {
+  networkId: DEFAULT_NETWORK_ID, // devnet | testnet | mainnet (localStorage, default devnet)
   address: null,        // current wallet / viewed address
   connected: false,     // true when a wallet is connected (can send)
   provider: null,       // injected wallet provider
@@ -56,7 +58,94 @@ const state = {
 };
 
 const RECEIPTS_KEY = 'konekta:receipts:v1';
+const NETWORK_KEY = 'konekta:network:v1';
 const PRICE_REFRESH_MS = 60_000;
+
+/** Jaringan aktif (config lengkap dari lib/pay.js). */
+function currentNetwork() {
+  return getNetwork(state.networkId);
+}
+
+/** Baca jaringan tersimpan; apa pun yang tidak dikenal -> devnet (tidak pernah mainnet). */
+function loadStoredNetwork() {
+  try {
+    const v = localStorage.getItem(NETWORK_KEY);
+    return isValidNetworkId(v) ? v : DEFAULT_NETWORK_ID;
+  } catch {
+    return DEFAULT_NETWORK_ID;
+  }
+}
+
+/** Perbarui seluruh UI yang bergantung pada jaringan aktif: filter header,
+ *  pill jaringan, kotak peringatan, footer, petunjuk faucet, opsi token,
+ *  label hero saldo, dan struk yang tampil (hanya jaringan aktif). */
+function renderNetwork() {
+  const net = currentNetwork();
+  document.querySelectorAll('.net-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.network === net.id);
+  });
+  const pill = $('network-pill');
+  pill.textContent = net.isMainnet ? 'MAINNET · UANG ASLI' : `${net.label.toUpperCase()} · BUKAN UANG ASLI`;
+  pill.className = `network-pill pill-${net.id}`;
+  const warnBox = $('warn-box');
+  warnBox.classList.toggle('mainnet', net.isMainnet);
+  if (net.isMainnet) {
+    $('warn-title').textContent = '⚠ MAINNET — UANG ASLI.';
+    $('warn-text').innerHTML = ' Semua transaksi di jaringan ini memakai <b>dana sungguhan</b> dan <b>tidak bisa dibatalkan</b>. Periksa alamat penerima dengan teliti. Aplikasi ini <b>tidak pernah</b> meminta seed phrase atau private key — jangan pernah memasukkannya di mana pun.';
+  } else {
+    $('warn-title').textContent = `⚠ Hanya jaringan ${net.id} (testnet).`;
+    $('warn-text').innerHTML = ' Semua saldo dan transaksi di sini <b>bukan uang asli</b> dan tidak ada nilainya. Aplikasi ini <b>tidak pernah</b> meminta seed phrase atau private key — jangan pernah memasukkannya di mana pun.';
+  }
+  $('footer-network').innerHTML = `Jaringan: Solana ${net.label} · RPC publik <span class="mono">${net.rpc.replace('https://', '')}</span>`;
+  if (net.usdcSupported) {
+    $('footer-usdc').innerHTML = `USDC ${net.id} (Circle): <span class="mono">${net.usdcMint.slice(0, 6)}…${net.usdcMint.slice(-7)}</span> · 6 desimal`;
+  } else {
+    $('footer-usdc').textContent = 'USDC tidak tersedia di Testnet — Circle hanya menerbitkan USDC di Devnet untuk testing.';
+  }
+  $('faucet-hint').textContent = net.faucetHint;
+  $('cf-warn').textContent = net.isMainnet
+    ? 'MAINNET — uang asli. Transaksi ditandatangani di wallet kamu dan tidak bisa dibatalkan.'
+    : 'TESTNET — bukan uang asli. Transaksi ditandatangani di wallet kamu.';
+  $('bill-network-note').textContent = `Data by CoinGecko · Tagihan dibayar ke alamat wallet kamu (${net.id}${net.isMainnet ? ', UANG ASLI' : ', bukan uang asli'}).`;
+  document.title = net.id === 'devnet' ? 'Konekta — Devnet' : `Konekta — ${net.label}`;
+  const solSub = $('sol-sub');
+  if (solSub) solSub.textContent = `Solana · ${net.id}`;
+  const usdcSub = $('usdc-sub');
+  if (usdcSub) {
+    usdcSub.innerHTML = net.usdcSupported
+      ? `Circle USDC · ${net.id} · <span class="mono" id="usdc-mint-short">—</span>`
+      : 'USDC tidak tersedia di Testnet';
+  }
+  renderTokenOptions();
+  renderBalances();
+  renderReceipts();
+}
+
+/** Opsi USDC di semua select mengikuti jaringan: di Testnet dinonaktifkan
+ *  (Circle tidak menerbitkan USDC di Solana Testnet) dan pilihannya kembali ke SOL. */
+function renderTokenOptions() {
+  const net = currentNetwork();
+  for (const id of ['send-token', 'bill-token', 'recv-token']) {
+    const sel = $(id);
+    if (!sel) continue;
+    const usdcOpt = sel.querySelector('option[value="USDC"]');
+    if (!usdcOpt) continue;
+    usdcOpt.disabled = !net.usdcSupported;
+    usdcOpt.textContent = net.usdcSupported ? `USDC (${net.id})` : 'USDC (tidak tersedia di Testnet)';
+    if (sel.value === 'USDC' && !net.usdcSupported) sel.value = 'SOL';
+  }
+}
+
+/** Ganti jaringan. SELALU memutuskan wallet dulu: sesi Phantom terikat pada
+ *  cluster jaringan lama, dan saldo/riwayat/struk jaringan lama tidak boleh
+ *  tampil seolah-olah data jaringan baru. Pengguna harus connect ulang. */
+function switchNetwork(id) {
+  if (!isValidNetworkId(id) || id === state.networkId) return;
+  disconnectWallet();
+  state.networkId = id;
+  try { localStorage.setItem(NETWORK_KEY, id); } catch { /* penyimpanan ditolak — abaikan */ }
+  renderNetwork();
+}
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,11 +153,12 @@ function escapeHtml(s) {
 
 // ------------------------------------------------------------ RPC (fetch) --
 async function rpc(method, params = []) {
-  // RPC devnet publik membatasi laju (429) — coba lagi dengan jeda.
+  // RPC jaringan aktif membatasi laju (429) — coba lagi dengan jeda.
+  const rpcUrl = currentNetwork().rpc;
   let lastError = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetch(DEVNET_RPC, {
+      const res = await fetch(rpcUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -219,6 +309,7 @@ function startPhantomDeeplinkConnect() {
       appUrl: base,
       redirectLink: `${base}?phantom=connect`,
       dappEncryptionPublicKey: base58Encode(keypair.publicKey),
+      cluster: currentNetwork().cluster,
     });
   } catch (e) {
     setError($('wallet-error'), `Gagal membuat link koneksi Phantom: ${e.message}`);
@@ -433,6 +524,9 @@ function disconnectWallet() {
   state.address = null; state.solLamports = null; state.usdcRaw = null; state.usdcKnown = false; state.history = [];
   clearQuote();
   state.billToPay = null; state.billNote = '';
+  state.sendDraft = null;
+  show($('send-confirm'), false);
+  show($('send-confirm-mainnet'), false);
   $('wallet-hint').textContent = defaultWalletHint();
   renderWallet(); renderBalances(); renderHistory(); renderReceive();
 }
@@ -460,7 +554,7 @@ function renderWallet() {
   if (state.address) {
     const mode = state.connected ? `Terhubung (${state.providerName})` : 'Mode hanya-baca';
     status.innerHTML = `${mode} · <span class="mono">${shortAddress(state.address, 6, 6)}</span> ` +
-      `<a href="${explorerAddressUrl(state.address)}" target="_blank" rel="noopener">Explorer ↗</a>`;
+      `<a href="${explorerAddressUrl(state.address, state.networkId)}" target="_blank" rel="noopener">Explorer ↗</a>`;
   } else {
     status.textContent = 'Belum terhubung.';
   }
@@ -474,45 +568,78 @@ function renderWallet() {
 }
 
 // ------------------------------------------------------------ balances -----
+/** Kembalikan tampilan saldo ke keadaan kosong (dipakai saat putus wallet /
+ *  ganti jaringan). Dipanggil disconnectWallet — sebelumnya fungsi ini tidak
+ *  ada sehingga tombol Putuskan melempar ReferenceError dan riwayat/QR lama
+ *  tidak ikut direset. */
+function renderBalances() {
+  if (state.address) {
+    show($('balance-empty'), false);
+    show($('balance-list'), true);
+    return;
+  }
+  setError($('balance-error'), null);
+  show($('balance-empty'), true);
+  show($('balance-list'), false);
+  $('bal-sol').textContent = '—';
+  $('bal-usdc').textContent = '—';
+  renderSendHint();
+}
+
 async function loadBalances() {
+  const net = currentNetwork();
   setError($('balance-error'), null);
   show($('balance-empty'), false);
   show($('balance-list'), true);
   $('bal-sol').textContent = 'Memuat…';
-  $('bal-usdc').textContent = 'Memuat…';
+  $('bal-usdc').textContent = net.usdcSupported ? 'Memuat…' : 'tidak tersedia di Testnet';
   try {
+    // Testnet tidak punya USDC (Circle tidak menerbitkannya di sana):
+    // jangan panggil getTokenAccountsByOwner/getTokenSupply untuk mint yang
+    // tidak ada — cukup lewati bagian USDC.
     const [bal, tokenAccounts, supply] = await Promise.all([
       rpc('getBalance', [state.address]),
-      rpc('getTokenAccountsByOwner', [state.address, { mint: USDC_MINT }, { encoding: 'jsonParsed' }]),
-      rpc('getTokenSupply', [USDC_MINT]).catch(() => null),
+      net.usdcSupported
+        ? rpc('getTokenAccountsByOwner', [state.address, { mint: net.usdcMint }, { encoding: 'jsonParsed' }])
+        : Promise.resolve({ value: [] }),
+      net.usdcSupported
+        ? rpc('getTokenSupply', [net.usdcMint]).catch(() => null)
+        : Promise.resolve(null),
     ]);
     state.solLamports = BigInt(bal.value);
     $('bal-sol').textContent = formatSol(state.solLamports);
-    if (supply && supply.value && typeof supply.value.decimals === 'number') {
-      state.usdcDecimals = supply.value.decimals;
-      state.usdcKnown = true;
+    if (net.usdcSupported) {
+      if (supply && supply.value && typeof supply.value.decimals === 'number') {
+        state.usdcDecimals = supply.value.decimals;
+        state.usdcKnown = true;
+      } else {
+        state.usdcKnown = false;
+      }
+      const accounts = tokenAccounts.value || [];
+      let total = 0n;
+      let ui = '0';
+      for (const a of accounts) {
+        const amt = a.account.data.parsed.info.tokenAmount;
+        total += BigInt(amt.amount);
+        ui = amt.uiAmountString;
+      }
+      state.usdcRaw = { amount: total.toString(), uiAmountString: ui };
+      $('bal-usdc').textContent = state.usdcKnown ? `${ui} USDC` : 'tidak diketahui';
+      const mintShort = $('usdc-mint-short');
+      if (mintShort) mintShort.textContent = `${net.usdcMint.slice(0, 6)}…${net.usdcMint.slice(-7)}`;
     } else {
+      state.usdcRaw = null;
       state.usdcKnown = false;
+      $('bal-usdc').textContent = 'tidak tersedia di Testnet';
     }
-    const accounts = tokenAccounts.value || [];
-    let total = 0n;
-    let ui = '0';
-    for (const a of accounts) {
-      const amt = a.account.data.parsed.info.tokenAmount;
-      total += BigInt(amt.amount);
-      ui = amt.uiAmountString;
-    }
-    state.usdcRaw = { amount: total.toString(), uiAmountString: ui };
-    $('bal-usdc').textContent = state.usdcKnown ? `${ui} USDC` : 'tidak diketahui';
-    $('usdc-mint-short').textContent = `${USDC_MINT.slice(0, 6)}…${USDC_MINT.slice(-7)}`;
     const link = $('addr-link');
     link.textContent = shortAddress(state.address, 8, 8);
-    link.href = explorerAddressUrl(state.address);
+    link.href = explorerAddressUrl(state.address, state.networkId);
     renderSendHint();
   } catch (e) {
     state.solLamports = null; state.usdcRaw = null; state.usdcKnown = false;
     $('bal-sol').textContent = 'tidak diketahui';
-    $('bal-usdc').textContent = 'tidak diketahui';
+    $('bal-usdc').textContent = net.usdcSupported ? 'tidak diketahui' : 'tidak tersedia di Testnet';
     setError($('balance-error'), `Gagal memuat saldo: ${e.message}`);
   }
 }
@@ -593,7 +720,7 @@ async function loadHistory() {
     if (!sigs.length) {
       list.innerHTML = '';
       show($('history-empty'), true);
-      $('history-empty').textContent = 'Belum ada transaksi untuk alamat ini di devnet.';
+      $('history-empty').textContent = `Belum ada transaksi untuk alamat ini di ${state.networkId}.`;
       show(list, false);
       state.history = [];
       return;
@@ -628,7 +755,7 @@ function renderHistory() {
   }
   if (!state.history.length) {
     show(empty, true);
-    empty.textContent = 'Belum ada transaksi untuk alamat ini di devnet.';
+    empty.textContent = `Belum ada transaksi untuk alamat ini di ${state.networkId}.`;
     show(list, false);
     return;
   }
@@ -653,7 +780,7 @@ function renderHistory() {
     return `<li>
       <div class="h-top"><span><strong>${kind}</strong> ${pill}</span>${amountHtml}</div>
       <div class="h-meta"><span>${formatTime(h.time)}</span>
-      <a href="${explorerTxUrl(h.signature)}" target="_blank" rel="noopener">${shortAddress(h.signature, 6, 6)} ↗</a></div>
+      <a href="${explorerTxUrl(h.signature, state.networkId)}" target="_blank" rel="noopener">${shortAddress(h.signature, 6, 6)} ↗</a></div>
     </li>`;
   }).join('');
 }
@@ -696,14 +823,18 @@ function updateReceiptStatus(signature, status) {
 function renderReceipts() {
   const list = $('receipt-list');
   const empty = $('receipt-empty');
-  if (!state.receipts.length) {
+  // Struk hanya tampil di jaringan tempatnya dibuat — struk devnet tidak
+  // boleh dikira struk mainnet (dan sebaliknya). Struk lama tanpa field
+  // network dianggap devnet.
+  const visible = state.receipts.filter((r) => (r.network || DEFAULT_NETWORK_ID) === state.networkId);
+  if (!visible.length) {
     show(empty, true);
     show(list, false);
     return;
   }
   show(empty, false);
   show(list, true);
-  list.innerHTML = state.receipts.map((r) => {
+  list.innerHTML = visible.map((r) => {
     const pill = r.status === 'lunas'
       ? '<span class="pill ok">Lunas</span>'
       : r.status === 'gagal'
@@ -716,7 +847,7 @@ function renderReceipts() {
     return `<li>
       <div class="h-top"><span><strong>Struk</strong> ${pill}</span><span class="h-amount out">−${escapeHtml(r.amount)} ${r.token}</span></div>
       <div class="h-meta"><span>${formatTime(r.time)}${note}</span>
-      <a href="${explorerTxUrl(r.signature)}" target="_blank" rel="noopener">${shortAddress(r.signature, 6, 6)} ↗</a></div>
+      <a href="${explorerTxUrl(r.signature, r.network || DEFAULT_NETWORK_ID)}" target="_blank" rel="noopener">${shortAddress(r.signature, 6, 6)} ↗</a></div>
       <div class="h-meta"><span>Ke: ${shortAddress(r.recipient, 6, 6)}</span>${recheck}</div>
     </li>`;
   }).join('');
@@ -756,7 +887,7 @@ function renderSendReceipt(receipt) {
   $('rc-note').textContent = receipt.note || '—';
   $('rc-time').textContent = formatTime(receipt.time);
   $('rc-sig').textContent = shortAddress(receipt.signature, 10, 10);
-  $('rc-link').href = explorerTxUrl(receipt.signature);
+  $('rc-link').href = explorerTxUrl(receipt.signature, receipt.network || state.networkId);
   show($('send-receipt'), true);
 }
 
@@ -764,7 +895,7 @@ function renderSendReceipt(receipt) {
 function currentPayUrl() {
   if (!state.address) return '';
   const amount = $('recv-amount').value.trim();
-  const token = $('recv-token').value === 'USDC' ? USDC_MINT : undefined;
+  const token = $('recv-token').value === 'USDC' ? currentNetwork().usdcMint : undefined;
   const label = $('recv-label').value.trim() || undefined;
   const message = $('recv-message').value.trim() || undefined;
   try {
@@ -854,7 +985,7 @@ function buildQuote(idrAmount, token, note) {
   const url = buildSolanaPayUrl({
     recipient: state.address,
     amount: crypto,
-    token: token === 'USDC' ? USDC_MINT : undefined,
+    token: token === 'USDC' ? currentNetwork().usdcMint : undefined,
     label: 'Konekta',
     message: note || undefined,
   });
@@ -876,6 +1007,10 @@ async function createBill() {
   const parsed = parseIdrAmount($('bill-idr').value);
   if (!parsed.ok) { setError($('bill-error'), parsed.error); return; }
   const token = $('bill-token').value;
+  if (token === 'USDC' && !currentNetwork().usdcSupported) {
+    setError($('bill-error'), 'USDC tidak tersedia di Testnet — pilih SOL.');
+    return;
+  }
   const note = $('bill-note').value.trim();
   // kurs segar: pakai yang ada bila masih < 60 dtk, kalau tidak ambil baru
   if (!state.rates || Date.now() - state.rates.fetchedAt > PRICE_REFRESH_MS) {
@@ -897,7 +1032,7 @@ function parseBillLinkUI() {
   state.billToPay = null;
   let bill;
   try {
-    bill = parseBillLink($('bill-link').value.trim());
+    bill = parseBillLink($('bill-link').value.trim(), state.networkId);
   } catch (e) {
     setError($('paylink-error'), e.message);
     return;
@@ -945,6 +1080,10 @@ function reviewSend() {
     setError($('send-error'), 'Pustaka Solana (web3.js) gagal dimuat — pengiriman tidak tersedia saat ini.');
     return;
   }
+  if (token === 'USDC' && !currentNetwork().usdcSupported) {
+    setError($('send-error'), 'USDC tidak tersedia di Testnet — pilih SOL.');
+    return;
+  }
   if (!isValidAddress(to)) { setError($('send-error'), 'Alamat penerima tidak valid.'); return; }
   if (to === state.address) { setError($('send-error'), 'Alamat penerima sama dengan alamat kamu.'); return; }
   const decimals = token === 'USDC' ? state.usdcDecimals : SOL_DECIMALS;
@@ -964,7 +1103,7 @@ function reviewSend() {
     }
   }
   state.sendDraft = { token, to, amountStr: v.normalized, amountUnits, decimals };
-  $('cf-token').textContent = token === 'USDC' ? 'USDC (devnet)' : 'SOL';
+  $('cf-token').textContent = token === 'USDC' ? `USDC (${currentNetwork().id})` : 'SOL';
   $('cf-amount').textContent = token === 'USDC' ? `${v.normalized} USDC` : `${v.normalized} SOL`;
   $('cf-to').textContent = to;
   $('cf-fee').textContent = token === 'USDC' ? '±0,00204 SOL (termasuk kemungkinan pembuatan akun token)' : '±0,000005 SOL';
@@ -975,6 +1114,19 @@ function reviewSend() {
 async function confirmSend() {
   const draft = state.sendDraft;
   if (!draft) return;
+  // MAINNET: konfirmasi ekstra WAJIB sebelum kirim — panel biasa saja tidak
+  // cukup. Tampilkan jumlah/token/penerima + peringatan uang asli; kirim
+  // hanya bila pengguna menekan "Ya, Kirim dengan Uang Asli" di panel itu
+  // (draft.mainnetConfirmed = true). Batal kembali ke panel biasa.
+  if (currentNetwork().isMainnet && !draft.mainnetConfirmed) {
+    $('mcf-token').textContent = draft.token === 'USDC' ? `USDC (${currentNetwork().id})` : 'SOL';
+    $('mcf-amount').textContent = `${draft.amountStr} ${draft.token}`;
+    $('mcf-to').textContent = draft.to;
+    show($('send-confirm'), false);
+    show($('send-confirm-mainnet'), true);
+    $('send-confirm-mainnet').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
   const btn = $('btn-send-confirm');
   btn.disabled = true;
   btn.textContent = 'Mengirim…';
@@ -1005,10 +1157,13 @@ async function confirmSend() {
  */
 async function handleSentSignature(sig, draft) {
   show($('send-confirm'), false);
+  show($('send-confirm-mainnet'), false);
   state.sendDraft = null;
-  $('send-result-text').textContent = `Terkirim! Signature: ${shortAddress(sig, 8, 8)} (TESTNET — bukan uang asli)`;
+  $('send-result-text').textContent = currentNetwork().isMainnet
+    ? `Terkirim! Signature: ${shortAddress(sig, 8, 8)} (MAINNET — UANG ASLI, tidak bisa dibatalkan)`
+    : `Terkirim! Signature: ${shortAddress(sig, 8, 8)} (TESTNET — bukan uang asli)`;
   const link = $('send-result-link');
-  link.href = explorerTxUrl(sig);
+  link.href = explorerTxUrl(sig, state.networkId);
   show($('send-result'), true);
   $('send-to').value = '';
   $('send-amount').value = '';
@@ -1030,6 +1185,7 @@ async function handleSentSignature(sig, draft) {
     note: draft.note || '',
     status,
     time: Math.floor(Date.now() / 1000),
+    network: state.networkId,
   });
   state.billNote = '';
   saveReceipt(receipt);
@@ -1040,10 +1196,10 @@ async function handleSentSignature(sig, draft) {
 /** Bangun transaksi pengiriman (SOL transfer / USDC TransferChecked + ATA bila perlu). */
 async function buildSendTransaction(draft) {
   const W3 = web3();
-  const connection = new W3.Connection(DEVNET_RPC, 'confirmed');
+  const connection = new W3.Connection(currentNetwork().rpc, 'confirmed');
   const fromPubkey = new W3.PublicKey(state.address);
   const toPubkey = new W3.PublicKey(draft.to);
-  const mint = new W3.PublicKey(USDC_MINT);
+  const mint = new W3.PublicKey(currentNetwork().usdcMint);
   const tokenProgram = new W3.PublicKey(TOKEN_PROGRAM_ID);
   const ataProgram = new W3.PublicKey(ATA_PROGRAM_ID);
   const tx = new W3.Transaction();
@@ -1200,6 +1356,12 @@ function switchTab(name) {
 }
 
 async function init() {
+  // Filter jaringan di header: default selalu devnet; pilihan tersimpan di
+  // localStorage. Ganti jaringan = putus wallet (lihat switchNetwork).
+  state.networkId = loadStoredNetwork();
+  document.querySelectorAll('.net-btn').forEach((b) => {
+    b.addEventListener('click', () => switchNetwork(b.dataset.network));
+  });
   document.querySelectorAll('.tab').forEach((b) => {
     b.addEventListener('click', () => switchTab(b.dataset.tab));
   });
@@ -1210,7 +1372,19 @@ async function init() {
   $('btn-history-refresh').addEventListener('click', loadHistory);
   $('btn-send-review').addEventListener('click', reviewSend);
   $('btn-send-confirm').addEventListener('click', confirmSend);
-  $('btn-send-cancel').addEventListener('click', () => { show($('send-confirm'), false); state.sendDraft = null; });
+  $('btn-send-cancel').addEventListener('click', () => { show($('send-confirm'), false); show($('send-confirm-mainnet'), false); state.sendDraft = null; });
+  // Panel konfirmasi ekstra mainnet: tombol merah = kirim dengan uang asli;
+  // batal kembali ke panel konfirmasi biasa.
+  $('btn-send-confirm-mainnet').addEventListener('click', () => {
+    if (!state.sendDraft) return;
+    state.sendDraft.mainnetConfirmed = true;
+    show($('send-confirm-mainnet'), false);
+    confirmSend();
+  });
+  $('btn-send-cancel-mainnet').addEventListener('click', () => {
+    show($('send-confirm-mainnet'), false);
+    show($('send-confirm'), true);
+  });
   $('btn-copy-address').addEventListener('click', (e) => copyText(state.address || '', e.currentTarget));
   $('btn-copy-url').addEventListener('click', (e) => copyText($('recv-url').value, e.currentTarget));
   $('btn-price-refresh').addEventListener('click', fetchRates);
@@ -1270,11 +1444,11 @@ async function init() {
       hint.textContent = defaultWalletHint();
     }
   }
+  loadReceipts();
+  renderNetwork(); // filter header, pill, kotak peringatan, footer, faucet, opsi token, struk jaringan aktif
   renderWallet();
   renderHistory();
   renderReceive();
-  loadReceipts();
-  renderReceipts();
   // Bila sesi deep link dipulihkan (bukan dari kembalian Phantom), muat saldo +
   // riwayat — handlePhantomReturn sudah memuatnya sendiri bila ia yang connect.
   if (!phantomReturn && state.connected && state.connectionType === 'deeplink') {

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Konekta — Devnet</title>
-<meta name="description" content="Demo pembayaran Solana (devnet): kirim dan terima SOL & USDC, QR Solana Pay, riwayat transaksi. Bukan uang asli.">
+<title>Konekta</title>
+<meta name="description" content="Demo pembayaran Solana: kirim dan terima SOL & USDC di Devnet, Testnet, atau Mainnet — QR Solana Pay, riwayat transaksi. Mainnet memakai uang asli.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#101c2e">
 <meta name="color-scheme" content="light">
@@ -28,15 +28,22 @@
       <p class="subtitle">Kirim &amp; terima SOL dan USDC</p>
     </div>
   </div>
-  <span class="badge-devnet">DEVNET · BUKAN UANG ASLI</span>
+  <div class="network-box">
+    <div class="network-filter" role="group" aria-label="Pilih jaringan">
+      <button class="net-btn active" data-network="devnet" type="button">Devnet</button>
+      <button class="net-btn" data-network="testnet" type="button">Testnet</button>
+      <button class="net-btn" data-network="mainnet" type="button">Mainnet</button>
+    </div>
+    <span class="network-pill pill-devnet" id="network-pill">DEVNET · BUKAN UANG ASLI</span>
+  </div>
 </header>
 
 <main>
-  <section class="card warn">
-    <strong>⚠ Hanya jaringan devnet (testnet).</strong>
-    Semua saldo dan transaksi di sini <b>bukan uang asli</b> dan tidak ada nilainya.
+  <section class="card warn" id="warn-box">
+    <strong id="warn-title">⚠ Hanya jaringan devnet (testnet).</strong>
+    <span id="warn-text"> Semua saldo dan transaksi di sini <b>bukan uang asli</b> dan tidak ada nilainya.
     Aplikasi ini <b>tidak pernah</b> meminta seed phrase atau private key — jangan pernah
-    memasukkannya di mana pun.
+    memasukkannya di mana pun.</span>
   </section>
 
   <section class="card" id="wallet-card">
@@ -81,14 +88,14 @@
       <div class="balance-row">
         <div>
           <div class="token-name">SOL</div>
-          <div class="token-sub">Solana · devnet</div>
+          <div class="token-sub" id="sol-sub">Solana · devnet</div>
         </div>
         <div class="token-amount" id="bal-sol">—</div>
       </div>
       <div class="balance-row">
         <div>
           <div class="token-name">USDC</div>
-          <div class="token-sub">Circle USDC · devnet · <span class="mono" id="usdc-mint-short">—</span></div>
+          <div class="token-sub" id="usdc-sub">Circle USDC · devnet · <span class="mono" id="usdc-mint-short">—</span></div>
         </div>
         <div class="token-amount" id="bal-usdc">—</div>
       </div>
@@ -106,6 +113,7 @@
       <p class="hint" id="price-updated"></p>
       <p class="error" id="price-error" hidden></p>
     </div>
+    <p class="hint" id="faucet-hint"></p>
     <p class="error" id="balance-error" hidden></p>
   </section>
 
@@ -170,10 +178,25 @@
           <div><dt>Ke</dt><dd class="mono" id="cf-to">—</dd></div>
           <div><dt>Perkiraan biaya</dt><dd id="cf-fee">—</dd></div>
         </dl>
-        <p class="warn-inline">TESTNET — bukan uang asli. Transaksi ditandatangani di wallet kamu.</p>
+        <p class="warn-inline" id="cf-warn">TESTNET — bukan uang asli. Transaksi ditandatangani di wallet kamu.</p>
         <div class="row">
           <button id="btn-send-confirm" class="btn primary" type="button">Konfirmasi &amp; Kirim</button>
           <button id="btn-send-cancel" class="btn" type="button">Batal</button>
+        </div>
+      </div>
+
+      <div id="send-confirm-mainnet" class="confirm danger" hidden>
+        <h3>⚠ Konfirmasi terakhir — MAINNET (uang asli)</h3>
+        <dl>
+          <div><dt>Token</dt><dd id="mcf-token">—</dd></div>
+          <div><dt>Jumlah</dt><dd id="mcf-amount">—</dd></div>
+          <div><dt>Ke</dt><dd class="mono" id="mcf-to">—</dd></div>
+        </dl>
+        <p class="warn-inline danger">Transaksi ini memakai <b>UANG ASLI</b> dan <b>tidak bisa dibatalkan</b>.
+          Pastikan jumlah dan alamat penerima sudah benar sebelum mengirim.</p>
+        <div class="row">
+          <button id="btn-send-confirm-mainnet" class="btn danger" type="button">Ya, Kirim dengan Uang Asli</button>
+          <button id="btn-send-cancel-mainnet" class="btn" type="button">Batal</button>
         </div>
       </div>
 
@@ -241,7 +264,7 @@
           <button id="btn-copy-bill-url" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1-2-2h9a2 2 0 0 1 2 2v1"/></svg>Salin link</button>
           <button id="btn-bill-requote" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Perbarui rate</button>
         </div>
-        <p class="hint">Data by CoinGecko · Tagihan dibayar ke alamat wallet kamu (devnet, bukan uang asli).</p>
+        <p class="hint" id="bill-network-note">Data by CoinGecko · Tagihan dibayar ke alamat wallet kamu (devnet, bukan uang asli).</p>
       </div>
     </div>
   </section>
@@ -302,8 +325,8 @@
   </section>
 
   <footer>
-    <p>Jaringan: Solana Devnet · RPC publik <span class="mono">api.devnet.solana.com</span></p>
-    <p>USDC devnet (Circle): <span class="mono">4zMMC9…JgZJDncDU</span> · 6 desimal</p>
+    <p id="footer-network">Jaringan: Solana Devnet · RPC publik <span class="mono">api.devnet.solana.com</span></p>
+    <p id="footer-usdc">USDC devnet (Circle): <span class="mono">4zMMC9…JgZJDncDU</span> · 6 desimal</p>
     <p>Demo ini tidak menyimpan private key, seed phrase, atau kata sandi apa pun.</p>
   </footer>
 </main>

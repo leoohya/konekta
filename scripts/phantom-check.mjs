@@ -35,7 +35,10 @@
 //      membuang tab asal saat aplikasi Phantom dibuka) -> kembalian connect
 //      tetap terdekripsi dan wallet terhubung. Inilah kasus yang gagal di
 //      HP sungguhan sebelum perbaikan (sessionStorage saja).
-//   7. 0 page error di semua kasus. Tidak ada transaksi yang dikirim.
+//   7. Filter jaringan: cluster param deep link mengikuti jaringan aktif —
+//      testnet -> cluster=testnet, mainnet -> cluster=mainnet-beta
+//      (devnet sudah dicek di kasus 1).
+//   8. 0 page error di semua kasus. Tidak ada transaksi yang dikirim.
 // Usage: node scripts/phantom-check.mjs
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -489,6 +492,36 @@ try {
     console.log('kasus 6 ok: tab dibuang (sessionStorage kosong) tapi kembalian connect tetap terdekripsi dari localStorage, wallet terhubung');
     await ctx.close();
   }
+
+  // ------------------------------------------- kasus 7: cluster mengikuti jaringan
+  for (const [net, expectedCluster, expectedPill] of [
+    ['testnet', 'testnet', 'TESTNET · BUKAN UANG ASLI'],
+    ['mainnet', 'mainnet-beta', 'MAINNET · UANG ASLI'],
+  ]) {
+    const { ctx, page } = await newPage();
+    await page.addInitScript(() => {
+      window.__capturedPhantomUrl = null;
+      window.__phantomNavigateStub = (url) => { window.__capturedPhantomUrl = url; };
+    });
+    await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1500);
+    await page.click(`[data-network="${net}"]`);
+    await page.waitForFunction(
+      (pill) => document.getElementById('network-pill').textContent === pill,
+      expectedPill,
+      { timeout: 10000 },
+    );
+    await page.click('#btn-connect');
+    await page.waitForTimeout(1200);
+    const captured = await page.evaluate(() => window.__capturedPhantomUrl);
+    if (!captured) fail(`kasus 7 (${net}): klik Hubungkan Wallet tidak membuka deep link Phantom`);
+    const u = new URL(captured);
+    if (u.searchParams.get('cluster') !== expectedCluster) {
+      fail(`kasus 7 (${net}): cluster bukan ${expectedCluster}: ${u.searchParams.get('cluster')}`);
+    }
+    console.log(`kasus 7 ok: jaringan ${net} -> deep link connect cluster=${expectedCluster}`);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   server.close();
@@ -510,4 +543,4 @@ if (fatalResponses.length) {
   process.exit(1);
 }
 const rpc429 = badResponses.filter((r) => r.status === 429).length;
-console.log(`phantom check ok: 0 page errors${rpc429 ? ` (${rpc429} respons 429 dari RPC devnet / CoinGecko, di-retry dan pulih)` : ''}`);
+console.log(`phantom check ok: 7/7 kasus, 0 page errors${rpc429 ? ` (${rpc429} respons 429 dari RPC devnet / CoinGecko, di-retry dan pulih)` : ''}`);

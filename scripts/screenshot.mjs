@@ -13,6 +13,24 @@
 //                  left the wallet and arrived in another wallet (see
 //                  below — the app did not send it; the receipt rendering
 //                  code and all data are real, and BUILD.md says so)
+//   7-testnet.png  Header + Saldo setelah pindah ke Testnet: pill amber
+//                  "TESTNET · BUKAN UANG ASLI", petunjuk faucet testnet,
+//                  opsi USDC dinonaktifkan (Circle tidak menerbitkan USDC
+//                  di Solana Testnet). Ganti jaringan juga MEMUTUS wallet —
+//                  diuji di sini: wallet mock yang terhubung di devnet
+//                  terputus saat pindah ke testnet.
+//   8-mainnet.png  Header + Saldo setelah pindah ke Mainnet: pill merah
+//                  "MAINNET · UANG ASLI", kotak peringatan merah.
+//   9-mainnet-confirm.png Kirim tab di Mainnet: panel konfirmasi ekstra
+//                  (jumlah/token/penerima + "UANG ASLI, tidak bisa
+//                  dibatalkan") setelah menekan "Konfirmasi & Kirim".
+//                  Wallet mock mengembalikan alamat fee payer mainnet asli;
+//                  saldo/akun token/supply/riwayat alamat itu diambil dari
+//                  chain lewat Node dan di-route ke browser (lingkungan ini
+//                  memblokir api.mainnet-beta.solana.com dari Chromium —
+//                  lihat catatan shot 9). TIDAK ada transaksi yang dikirim
+//                  — tombol merah "Ya, Kirim dengan Uang Asli" tidak pernah
+//                  ditekan.
 // No mockups, no edits. Any console error or page error fails the run.
 //
 // Network note: this VM reaches the internet only through an authenticated
@@ -41,7 +59,7 @@ import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire('/home/hatch/workspace/makefun/shot/node_modules/');
-const { chromium } = require('playwright');
+const { chromium, request: pwRequest } = require('playwright');
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT = join(ROOT, 'docs', 'screenshots');
@@ -264,7 +282,12 @@ try {
     for (const s of sigs) {
       if (s.err) continue;
       await new Promise((r) => setTimeout(r, 200));
-      const tx = await rpc('getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
+      let tx;
+      try {
+        tx = await rpc('getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1 }]);
+      } catch {
+        continue; // mis. transaksi berversi yang tidak didukung — lewati saja
+      }
       if (!tx || tx.meta.err) continue;
       const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : k.pubkey));
       const idx = keys.indexOf(addr);
@@ -312,6 +335,181 @@ try {
   await page.locator('#receipt-list').scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(OUT, '6-struk.png') });
+  await page.waitForTimeout(5000); // beri jeda agar tidak menabrak batas laju RPC
+
+  // 7 — Testnet: ganti jaringan MEMUTUS wallet, pill amber, USDC dinonaktifkan
+  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+  await page.click('#btn-connect');
+  await page.waitForFunction(
+    () => document.getElementById('send-form').hidden === false,
+    { timeout: 30000 },
+  );
+  await page.click('[data-network="testnet"]');
+  await page.waitForFunction(
+    () => document.getElementById('send-form').hidden === true
+      && document.getElementById('wallet-status').textContent.includes('Belum terhubung'),
+    { timeout: 10000 },
+  );
+  const testnetState = await page.evaluate(() => ({
+    pill: document.getElementById('network-pill').textContent,
+    faucet: document.getElementById('faucet-hint').textContent,
+    usdcDisabled: document.querySelector('#send-token option[value="USDC"]').disabled,
+    usdcLabel: document.querySelector('#send-token option[value="USDC"]').textContent,
+  }));
+  if (testnetState.pill !== 'TESTNET · BUKAN UANG ASLI') throw new Error(`pill testnet salah: ${testnetState.pill}`);
+  if (!testnetState.faucet.includes('Testnet')) throw new Error(`petunjuk faucet testnet salah: ${testnetState.faucet}`);
+  if (!testnetState.usdcDisabled) throw new Error('opsi USDC tidak dinonaktifkan di testnet');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(OUT, '7-testnet.png') });
+  await page.waitForTimeout(2000);
+
+  // 8 — Mainnet: pill merah + kotak peringatan merah
+  await page.click('[data-network="mainnet"]');
+  await page.waitForFunction(
+    () => document.getElementById('network-pill').textContent === 'MAINNET · UANG ASLI'
+      && document.getElementById('warn-box').classList.contains('mainnet'),
+    { timeout: 10000 },
+  );
+  const mainnetState = await page.evaluate(() => ({
+    pill: document.getElementById('network-pill').textContent,
+    warnTitle: document.getElementById('warn-title').textContent,
+    footer: document.getElementById('footer-network').textContent,
+    faucet: document.getElementById('faucet-hint').textContent,
+  }));
+  if (!mainnetState.warnTitle.includes('MAINNET')) throw new Error(`judul peringatan mainnet salah: ${mainnetState.warnTitle}`);
+  if (!mainnetState.footer.includes('Mainnet')) throw new Error(`footer mainnet salah: ${mainnetState.footer}`);
+  if (!mainnetState.faucet.includes('Tidak ada faucet')) throw new Error(`petunjuk faucet mainnet salah: ${mainnetState.faucet}`);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(OUT, '8-mainnet.png') });
+  await page.waitForTimeout(2000);
+
+  // 9 — Panel konfirmasi ekstra mainnet. Perlu saldo SOL sungguhan agar
+  // reviewSend lolos. CATATAN LINGKUNGAN: api.mainnet-beta.solana.com
+  // TIDAK dapat dijangkau dari headless Chromium di VM ini — fetch langsung
+  // melempar "Failed to fetch" (diuji berulang; devnet/testnet lewat jalur
+  // yang sama OK, dan curl ke mainnet-beta OK). Jadi alamat + saldo dicari
+  // dari sisi Node (Playwright APIRequestContext lewat forwarder yang sama),
+  // lalu panggilan RPC mainnet di browser di-route ke data ASLI itu (saldo
+  // SOL + akun token + supply USDC sungguhan dari chain — bukan angka
+  // karangan). Panel, jumlah, dan penerima adalah kode aplikasi asli yang
+  // digerakkan input form asli; TIDAK ada transaksi yang dikirim — tombol
+  // merah "Ya, Kirim dengan Uang Asli" tidak pernah ditekan.
+  const mainnetApi = await pwRequest.newContext({
+    proxy: { server: `http://127.0.0.1:${fwdPort}` },
+  });
+  async function mainnetRpc(method, params) {
+    for (let a = 0; a < 6; a++) {
+      try {
+        const res = await mainnetApi.post('https://api.mainnet-beta.solana.com', {
+          data: { jsonrpc: '2.0', id: 1, method, params },
+        });
+        if (res.status() === 429 || res.status() >= 500) {
+          await new Promise((r) => setTimeout(r, 1000 * 2 ** a));
+          continue;
+        }
+        const data = await res.json();
+        if (data.error) throw new Error(data.error.message);
+        return data.result;
+      } catch (e) {
+        if (a === 5) throw e;
+        await new Promise((r) => setTimeout(r, 1000 * 2 ** a));
+      }
+    }
+    throw new Error('RPC mainnet sibuk');
+  }
+  const MAINNET_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const mSlot = await mainnetRpc('getSlot', []);
+  const mBlock = await mainnetRpc('getBlock', [mSlot - 5, { maxSupportedTransactionVersion: 1 }]);
+  let fundedAddr = null;
+  let fundedBalance = 0;
+  for (const tx of mBlock.transactions) {
+    const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : k.pubkey));
+    const payer = keys[0];
+    const bal = await mainnetRpc('getBalance', [payer]);
+    if (bal && bal.value > 1_000_000_000) { fundedAddr = payer; fundedBalance = bal.value; break; } // > 1 SOL
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  if (!fundedAddr) throw new Error('tidak menemukan fee payer mainnet bersaldo dalam blok terbaru');
+  const fundedTokenAccounts = await mainnetRpc('getTokenAccountsByOwner', [fundedAddr, { mint: MAINNET_USDC_MINT }, { encoding: 'jsonParsed' }]);
+  const usdcSupply = await mainnetRpc('getTokenSupply', [MAINNET_USDC_MINT]);
+  const fundedSigs = await mainnetRpc('getSignaturesForAddress', [fundedAddr, { limit: 10 }]);
+  await mainnetApi.dispose();
+  // Route panggilan RPC mainnet di browser ke data asli di atas.
+  // (Termasuk preflight CORS OPTIONS — tanpa header CORS, browser memblokir
+  // POST application/json lintas origin.)
+  const CORS = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'content-type',
+  };
+  await page.route('**/api.mainnet-beta.solana.com**', async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 200, headers: CORS, body: '' });
+      return;
+    }
+    const body = JSON.parse(route.request().postData() || '{}');
+    let result = null;
+    if (body.method === 'getBalance') result = { value: fundedBalance };
+    else if (body.method === 'getTokenAccountsByOwner') result = fundedTokenAccounts;
+    else if (body.method === 'getTokenSupply') result = usdcSupply;
+    else if (body.method === 'getSignaturesForAddress') result = fundedSigs;
+    else if (body.method === 'getTransaction') result = null;
+    else if (body.method === 'getSignatureStatuses') result = { value: [null] };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: CORS,
+      body: JSON.stringify({ jsonrpc: '2.0', result, id: body.id || 1 }),
+    });
+  });
+  await page.addInitScript((addr) => {
+    window.solana = {
+      isPhantom: true,
+      connect: async () => ({ publicKey: { toString: () => addr } }),
+      disconnect: async () => {},
+      signTransaction: async (tx) => tx,
+    };
+  }, fundedAddr);
+  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+  // pilihan jaringan tersimpan di localStorage (mainnet dari shot 8)
+  await page.waitForFunction(
+    () => document.getElementById('network-pill').textContent === 'MAINNET · UANG ASLI',
+    { timeout: 10000 },
+  );
+  await page.click('#btn-connect');
+  await page.waitForFunction(
+    () => document.getElementById('send-form').hidden === false
+      && document.getElementById('bal-sol').textContent.includes('SOL'),
+    { timeout: 30000 },
+  );
+  await page.click('[data-tab="kirim"]');
+  await page.fill('#send-to', RECIPIENT_ADDR);
+  await page.fill('#send-amount', '0.01');
+  await page.click('#btn-send-review');
+  await page.waitForFunction(
+    () => document.getElementById('send-confirm').hidden === false,
+    { timeout: 10000 },
+  );
+  await page.click('#btn-send-confirm');
+  await page.waitForFunction(
+    () => document.getElementById('send-confirm-mainnet').hidden === false,
+    { timeout: 10000 },
+  );
+  const mcf = await page.evaluate(() => ({
+    token: document.getElementById('mcf-token').textContent,
+    amount: document.getElementById('mcf-amount').textContent,
+    to: document.getElementById('mcf-to').textContent,
+  }));
+  if (mcf.amount !== '0.01 SOL' || mcf.to !== RECIPIENT_ADDR) {
+    throw new Error(`panel konfirmasi mainnet salah: ${JSON.stringify(mcf)}`);
+  }
+  await page.waitForTimeout(400);
+  await page.locator('#send-confirm-mainnet').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(OUT, '9-mainnet-confirm.png') });
+  await page.unroute('**/api.mainnet-beta.solana.com**');
 } finally {
   await browser.close();
   server.close();
@@ -325,7 +523,14 @@ if (errors.length) {
 }
 const fatalResponses = badResponses.filter(
   (r) => !((r.status === 429 && r.url.includes('api.devnet.solana.com'))
-    || (r.status === 429 && r.url.includes('api.coingecko.com'))),
+    || (r.status === 429 && r.url.includes('api.testnet.solana.com'))
+    || (r.status === 429 && r.url.includes('api.mainnet-beta.solana.com'))
+    || (r.status === 429 && r.url.includes('api.coingecko.com'))
+    // Shot 9: preflight CORS OPTIONS ke mainnet-beta tidak di-intercept
+    // Playwright lama ini — preflight mencapai server asli dan ditolak 403
+    // (endpoint ini memblokir traffic browser dari VM ini; POST RPC-nya
+    // sendiri di-route ke data asli, jadi 403 ini bukan kegagalan aplikasi).
+    || (r.status === 403 && r.url.includes('api.mainnet-beta.solana.com'))),
 );
 if (fatalResponses.length) {
   console.error('FAILED RESPONSES:');
@@ -333,4 +538,4 @@ if (fatalResponses.length) {
   process.exit(1);
 }
 const rpc429 = badResponses.filter((r) => r.status === 429).length;
-console.log(`screenshots ok: 6/6, 0 page errors${rpc429 ? ` (${rpc429} respons 429 dari RPC devnet / CoinGecko, di-retry dan pulih)` : ''}`);
+console.log(`screenshots ok: 9/9, 0 page errors${rpc429 ? ` (${rpc429} respons 429 dari RPC / CoinGecko, di-retry dan pulih)` : ''}`);

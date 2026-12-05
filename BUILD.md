@@ -323,3 +323,63 @@ Gejala kedua di screenshot yang sama: seluruh halaman tampil gelap (auto-dark ol
 - **Round-trip sungguhan ke aplikasi Phantom di HP user tetap belum teruji end-to-end** — yang terverifikasi adalah simulasi kegagalan yang sama persis (tab dibuang + kembalian terenkripsi) di headless Chromium. Perlu user mencoba lagi dari HP-nya: ketuk "Hubungkan Wallet" → approve di Phantom → kembali terhubung. Bila masih gagal, kemungkinan penyebab lain (mis. Phantom tidak kembali ke redirect link, atau browser menghapus localStorage) perlu diselidiki dari HP tersebut.
 - **localStorage bisa dihapus browser** dalam mode privat / penyimpanan penuh — bila itu terjadi, error ramah yang sama muncul dan user hubungkan lagi. Tidak ada jalan lain tanpa server.
 - **Sesi terhubung kini bertahan 24 jam** di perangkat yang sama — bila HP dipakai bersama, orang lain yang membuka Konekta dalam 24 jam akan melihat wallet terhubung. Disconnect ("Putuskan") menghapusnya segera.
+
+## Filter jaringan Devnet / Testnet / Mainnet — 6 Des 2026 ~01:00 WIB
+
+User meminta header dirapikan dengan filter jaringan (Devnet / Testnet / Mainnet) dan memilih opsi 2: **sertakan Mainnet dengan pengamanan kuat**.
+
+### Keputusan USDC Testnet (diverifikasi, bukan ditebak)
+
+Circle **tidak menerbitkan USDC di cluster Solana Testnet**. Dua sumber independen, dicek 6 Des 2026:
+
+- Daftar resmi Circle (developers.circle.com/stablecoins/usdc-contract-addresses, diperbarui 11 Nov 2026): di bawah Testnet hanya ada "Solana Devnet" — tidak ada entri Solana Testnet.
+- RPC testnet langsung: `getTokenSupply` untuk mint devnet `4zMMC9…` di `https://api.testnet.solana.com` mengembalikan error `{"code":-32602,"message":"Invalid param: not a Token mint"}` — mint itu tidak ada di Testnet.
+
+Maka **Testnet di aplikasi ini SOL-only**: `usdcMint: null`, `usdcSupported: false`, opsi USDC dinonaktifkan di semua form dengan catatan jelas. Mint mainnet `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` terverifikasi di RPC mainnet (6 desimal, supply ~8,02 miliar USDC). RPC testnet sendiri sehat (`getHealth` ok).
+
+### Yang diubah
+
+- `lib/pay.js`: config jaringan `NETWORKS` (satu-satunya sumber kebenaran) + `NETWORK_IDS`, `DEFAULT_NETWORK_ID = 'devnet'`, `getNetwork()` (fallback ke devnet untuk id tidak dikenal — tidak pernah mainnet), `isValidNetworkId()`, `MAINNET_USDC_MINT`. Per jaringan: RPC, cluster Phantom, cluster Explorer, mint USDC, `usdcSupported`, `isMainnet`, `faucetUrl`/`faucetHint`. `explorerTxUrl`/`explorerAddressUrl` dan `parseBillLink` kini menerima `networkId` (default devnet — kompatibel mundur). `buildReceipt` kini menyimpan field `network` (default `'devnet'` untuk struk lama).
+- `index.html`: badge statis "DEVNET · BUKAN UANG ASLI" diganti **filter segmented Devnet / Testnet / Mainnet** + pill status jaringan aktif (`#network-pill`); kotak peringatan jadi dinamis (`#warn-box`/`#warn-title`/`#warn-text`, varian merah untuk mainnet); **panel konfirmasi ekstra mainnet** `#send-confirm-mainnet` (token, jumlah, penerima + peringatan "Transaksi ini memakai UANG ASLI dan tidak bisa dibatalkan" + tombol merah "Ya, Kirim dengan Uang Asli" / "Batal"); petunjuk faucet `#faucet-hint`; footer dinamis (`#footer-network`, `#footer-usdc`); `#cf-warn` dan `#bill-network-note` dinamis; label hero saldo (`#sol-sub`, `#usdc-sub`); judul jadi "Konekta" (jaringan tampil dinamis).
+- `styles.css`: `.network-box`, `.network-filter`, `.net-btn` (aktif: devnet hijau `#19a974`, testnet kuning `#f59e0b`, mainnet merah `#dc2626`), `.network-pill.pill-devnet/.pill-testnet/.pill-mainnet`, `.card.warn.mainnet` (merah), `.confirm.danger` + `.btn.danger` (merah), layout responsif (<420px: filter selebar layar). Juga `[hidden] { display: none !important; }` — perbaikan bug lama (lihat bawah).
+- `app.js`: `state.networkId` (dimuat dari localStorage `konekta:network:v1`, default devnet); `currentNetwork()`, `loadStoredNetwork()`, `renderNetwork()` (filter, pill, kotak peringatan, footer, faucet, opsi token, label saldo, struk jaringan aktif), `renderTokenOptions()` (USDC dinonaktifkan di testnet, pilihan kembali ke SOL), `switchNetwork()` (**ganti jaringan selalu memutus wallet dulu**, lalu simpan pilihan). Semua pemakaian RPC/mint/cluster/Explorer mengikuti jaringan aktif: `rpc()`, `buildSendTransaction`, `loadBalances` (USDC dilewati di testnet), `renderWallet`, `renderHistory`, `renderSendReceipt`, `renderReceipts` (struk difilter per jaringan), `currentPayUrl`, `buildQuote`, `createBill`, `parseBillLinkUI`, `reviewSend` (menolak USDC di testnet), `confirmSend` (**gerbang mainnet**: bila `isMainnet` dan draft belum `mainnetConfirmed`, tampilkan panel ekstra dan jangan kirim; tombol merah menandai draft lalu memanggil `confirmSend` lagi), `handleSentSignature` (teks hasil + struk ber-field `network`), `startPhantomDeeplinkConnect` (cluster mengikuti jaringan). `disconnectWallet` kini juga membersihkan draft + menyembunyikan panel mainnet.
+- `sw.js`: `CACHE_VERSION` naik `konekta-v4` → `konekta-v5` (file shell berubah).
+- `test/pay.test.js`: **23 test baru** (95 → 118): config 3 jaringan (RPC, cluster, Explorer, mint incl. keputusan testnet SOL-only, faucet), fallback default devnet, Explorer URL per jaringan, `parseBillLink` per jaringan (USDC devnet hanya di devnet, USDC mainnet hanya di mainnet, USDC ditolak di testnet, SOL diterima di semua jaringan), struk ber-field network + penolakan network tidak dikenal, dan wiring UI (filter header, warna per jaringan, gerbang konfirmasi mainnet, USDC dinonaktifkan di testnet, struk difilter per jaringan, `renderBalances` ada, `[hidden]` menang). Satu test lama diperbarui: deepEqual `buildReceipt` kini menyertakan `network: 'devnet'`.
+- `scripts/screenshot.mjs`: **3 shot baru** — `7-testnet.png` (pindah jaringan memutus wallet + pill kuning + USDC dinonaktifkan), `8-mainnet.png` (pill + kotak peringatan merah), `9-mainnet-confirm.png` (panel konfirmasi ekstra mainnet, 0.01 SOL). Shot 9 memakai wallet mock dengan alamat fee payer mainnet asli + data RPC asli (saldo/akun token/supply/riwayat) yang diambil dari sisi Node dan di-route ke browser — lihat "Batasan lingkungan" di bawah. Seed shot 6 kini menoleransi transaksi berversi (`maxSupportedTransactionVersion: 1` + lewati tx yang gagal diambil).
+- `scripts/phantom-check.mjs`: **kasus 7 baru** — cluster deep link connect mengikuti jaringan aktif (testnet → `cluster=testnet`, mainnet → `cluster=mainnet-beta`; devnet sudah dicek kasus 1).
+- `README.md`: seksi baru "Filter jaringan" + tabel jaringan/USDC + "Keamanan Mainnet", faucet per jaringan, "Cara pakai" dan "Catatan teknis" diperbarui per jaringan, struktur proyek + hitungan test/screenshot diperbarui.
+
+### Dua bug lama yang ditemukan & diperbaiki (bukan bagian dari brief, tapi wajib)
+
+1. **`renderBalances()` tidak pernah didefinisikan** — `disconnectWallet()` memanggilnya, jadi tombol **"Putuskan" melempar `ReferenceError`** dan riwayat/QR lama tidak ikut direset. Ditemukan saat wiring `switchNetwork` (yang memanggil `disconnectWallet`). Kini didefinisikan: mengembalikan tampilan saldo ke keadaan kosong bila tidak ada alamat.
+2. **`[hidden]` tidak bekerja pada tombol** — `.btn { display: inline-flex; }` mengalahkan aturan UA `[hidden] { display: none }`, sehingga tombol "Putuskan" dan "Install Aplikasi" **tetap tampil walau `hidden=true`** (terlihat di screenshot 7/8 sebelum perbaikan: "Putuskan" tampil saat wallet sudah putus, "Install Aplikasi" tampil padahal `beforeinstallprompt` tidak pernah fire di headless). Diperbaiki dengan `[hidden] { display: none !important; }` di `styles.css`. Perilaku yang benar kini terverifikasi di screenshot (tombol Install hilang, Putuskan hilang saat putus).
+
+### Test
+
+```
+# tests 118, pass 118, fail 0 (sebelumnya 95)
+```
+
+### Verifikasi Playwright
+
+- `scripts/screenshot.mjs`: **9/9, 0 page errors** (38 respons 429 dari RPC / CoinGecko, di-retry dan pulih). Screenshot dibaca langsung:
+  - `1-home.png` — header rapi: logo + "Konekta" kiri, filter Devnet aktif (hijau) + pill hijau "DEVNET · BUKAN UANG ASLI" kanan; kotak peringatan kuning; tombol "Install Aplikasi" kini benar-benar tersembunyi.
+  - `7-testnet.png` — filter "Testnet" aktif kuning, pill kuning "TESTNET · BUKAN UANG ASLI", kotak kuning "Hanya jaringan testnet (testnet)…", wallet "Belum terhubung" (terputus saat pindah jaringan — sesuai assert script).
+  - `8-mainnet.png` — filter "Mainnet" aktif merah, pill merah "MAINNET · UANG ASLI", kotak peringatan **jelas merah** ("MAINNET — UANG ASLI. Semua transaksi di jaringan ini memakai dana sungguhan dan tidak bisa dibatalkan…").
+  - `9-mainnet-confirm.png` — panel merah "⚠ Konfirmasi terakhir — MAINNET (uang asli)": Token SOL, Jumlah 0.01 SOL, Ke `dv3qDFk1…` (penerima asli dari form), peringatan "Transaksi ini memakai UANG ASLI dan tidak bisa dibatalkan…", tombol merah "Ya, Kirim dengan Uang Asli" + "Batal". Footer: "Jaringan: Solana Mainnet · RPC publik api.mainnet-beta.solana.com", "USDC mainnet (Circle): EPjFWd…wyTDt1v · 6 desimal". Saldo yang tampil (8.955634462 SOL) adalah saldo mainnet asli alamat fee payer tersebut.
+  - `2-kirim`, `3-terima`, `4-riwayat`, `5-merchant`, `6-struk` diambil ulang dan tetap benar (tidak ada regresi visual; hanya header yang berubah).
+- `scripts/pwa-check.mjs`: lolos (manifest ok, service worker konekta-v5 aktif, 0 page error; `beforeinstallprompt` tetap tidak fire di headless — normal).
+- `scripts/phantom-check.mjs`: **7/7 kasus lolos, 0 page error** — termasuk kasus 7 baru (cluster mengikuti jaringan) dan kasus 6 (tab dibuang).
+
+### Keamanan
+
+- Sweep secret: bersih — tidak ada API key, private key, atau seed phrase di proyek.
+- **Tidak ada transaksi sungguhan yang dikirim** selama build/verifikasi (wallet mock saja; tombol merah "Ya, Kirim dengan Uang Asli" tidak pernah ditekan; panel konfirmasi mainnet hanya di-render).
+- Tidak ada push ke GitHub / deploy — parent yang mem-publish. File teks yang perlu di-push: `lib/pay.js`, `app.js`, `index.html`, `styles.css`, `sw.js`, `test/pay.test.js`, `scripts/screenshot.mjs`, `scripts/phantom-check.mjs`, `README.md`, `BUILD.md`. File biner (upload terpisah via browser): `docs/screenshots/1-home.png`, `2-kirim.png`, `3-terima.png`, `4-riwayat.png`, `5-merchant.png`, `6-struk.png`, `7-testnet.png`, `8-mainnet.png`, `9-mainnet-confirm.png`, `7-pwa.png`, `8-phantom-connect.png`, `9-phantom-connected.png`, `10-phantom-sign.png` (semua diambil ulang; yang berubah isinya: 1–9; 7-pwa/8/9/10 phantom diambil ulang oleh check). `node_modules/` JANGAN di-push.
+
+### Batasan lingkungan (jujur — soal VM ini, bukan aplikasi)
+
+- **`api.mainnet-beta.solana.com` tidak dapat dijangkau dari headless Chromium di VM ini**: `fetch` langsung melempar "Failed to fetch" (diuji berulang, 3x); devnet/testnet lewat jalur yang sama OK, dan `curl` ke mainnet-beta OK (getSlot 477862873). Diduga pemblokiran traffic browser dari IP egress bersama. Karena itu shot 9 memakai jalan memutar yang didokumentasikan di `scripts/screenshot.mjs`: alamat fee payer + saldo + akun token + supply USDC + riwayat diambil dari **sisi Node** (Playwright APIRequestContext lewat forwarder yang sama — berhasil), lalu panggilan RPC mainnet di browser di-`page.route` ke data asli tersebut. **Tidak ada angka karangan** di screenshot (saldo 8.955634462 SOL adalah saldo on-chain asli alamat itu). Preflight CORS OPTIONS ke mainnet-beta tidak di-intercept Playwright lama ini, sehingga 5 respons 403 tercatat di log — dimaafkan secara eksplisit di filter `fatalResponses` (POST RPC-nya sendiri di-route, jadi 403 itu bukan kegagalan aplikasi). Di browser pengguna biasa (bukan VM ini), mainnet-beta dapat dijangkau normal.
+- **Kirim Mainnet belum pernah diuji dengan dana sungguhan** — panel konfirmasi ekstra hanya di-render (mock), tidak pernah dikirim. Pengiriman Mainnet pertama harus dilakukan sendiri oleh pengguna, dengan jumlah kecil dulu. Sama seperti sebelumnya: kirim devnet/testnet dengan wallet sungguhan + round-trip Phantom di HP juga masih belum teruji end-to-end.
+- Cosmetic kecil: teks footer "RPC publik api.mainnet-beta.solana.com" membungkus di tengah kata pada layar 390px (mono span panjang). Tidak diperbaiki — hanya footer.
+- Seed shot 6 kini toleran terhadap transaksi berversi (v1) — bila 25 transaksi terakhir alamat demo semuanya gagal diambil, shot 6 tetap bisa gagal; saat ini lolos.

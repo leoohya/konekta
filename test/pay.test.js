@@ -5,7 +5,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  USDC_MINT, SOL_DECIMALS, USDC_DECIMALS, COINGECKO_PRICE_URL, QUOTE_TTL_MS,
+  USDC_MINT, MAINNET_USDC_MINT, SOL_DECIMALS, USDC_DECIMALS, COINGECKO_PRICE_URL, QUOTE_TTL_MS,
+  NETWORKS, NETWORK_IDS, DEFAULT_NETWORK_ID, isValidNetworkId, getNetwork,
   base58Decode, isValidAddress,
   validateAmount, toBaseUnits, fromBaseUnits, lamportsToSol, solToLamports, formatSol,
   isSufficientBalance,
@@ -267,16 +268,25 @@ describe('Receipt — status mapping & buildReceipt', () => {
     assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'x'] } }), 'gagal');
     assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: null, err: 'x' }), 'gagal');
   });
-  it('builds a valid receipt object', () => {
+  it('builds a valid receipt object (network defaults to devnet)', () => {
     const r = buildReceipt({
       signature: 'sigABC123', amount: '10.883696', token: 'USDC',
       recipient: DEMO_ADDR, note: 'Kopi susu', status: 'lunas', time: 1796480591,
     });
     assert.deepEqual(r, {
       signature: 'sigABC123', amount: '10.883696', token: 'USDC',
-      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'lunas', time: 1796480591,
+      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'lunas', time: 1796480591, network: 'devnet',
     });
     assert.ok(RECEIPT_STATUSES.includes('lunas') && RECEIPT_STATUSES.includes('menunggu') && RECEIPT_STATUSES.includes('gagal'));
+  });
+  it('keeps an explicit network on the receipt and rejects an unknown one', () => {
+    const base = {
+      signature: 'sigABC123', amount: '1', token: 'SOL',
+      recipient: DEMO_ADDR, note: '', status: 'lunas', time: 1796480591,
+    };
+    assert.equal(buildReceipt({ ...base, network: 'mainnet' }).network, 'mainnet');
+    assert.equal(buildReceipt({ ...base, network: 'testnet' }).network, 'testnet');
+    assert.throws(() => buildReceipt({ ...base, network: 'localnet' }), /Jaringan/);
   });
   it('rejects malformed receipts', () => {
     const base = {
@@ -896,5 +906,190 @@ describe('Desain — tipografi, tab segmented, hero saldo', () => {
   it('copyText menyimpan innerHTML supaya ikon tombol salin kembali setelah "Disalin ✓"', () => {
     const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
     assert.ok(app.includes('btn.innerHTML = old'), 'copyText tidak memulihkan innerHTML tombol');
+  });
+});
+
+// ------------------------------------------- Jaringan (filter Devnet/Testnet/Mainnet) ----
+// Keputusan USDC testnet (dicek 6 Des 2026, dua sumber independen):
+// - Daftar resmi Circle (developers.circle.com/stablecoins/usdc-contract-addresses,
+//   diperbarui 11 Nov 2026) hanya mencantumkan "Solana Devnet" untuk testnet —
+//   TIDAK ada USDC Solana Testnet.
+// - RPC testnet menolak mint devnet: getTokenSupply(4zMMC9...) di
+//   api.testnet.solana.com -> "Invalid param: not a Token mint".
+// Maka testnet di aplikasi ini SOL-only (usdcMint null, usdcSupported false).
+// Mint mainnet EPjFWdd5... terverifikasi di RPC mainnet (6 desimal,
+// supply ~8,02 miliar USDC).
+describe('Networks — config & per-network behavior', () => {
+  it('punya tepat 3 jaringan: devnet, testnet, mainnet', () => {
+    assert.deepEqual(NETWORK_IDS, ['devnet', 'testnet', 'mainnet']);
+    assert.deepEqual(Object.keys(NETWORKS).sort(), ['devnet', 'mainnet', 'testnet']);
+  });
+  it('default SELALU devnet — tidak pernah mainnet', () => {
+    assert.equal(DEFAULT_NETWORK_ID, 'devnet');
+  });
+  it('RPC endpoint per jaringan benar', () => {
+    assert.equal(NETWORKS.devnet.rpc, 'https://api.devnet.solana.com');
+    assert.equal(NETWORKS.testnet.rpc, 'https://api.testnet.solana.com');
+    assert.equal(NETWORKS.mainnet.rpc, 'https://api.mainnet-beta.solana.com');
+  });
+  it('cluster param Phantom + Explorer per jaringan benar', () => {
+    assert.equal(NETWORKS.devnet.cluster, 'devnet');
+    assert.equal(NETWORKS.testnet.cluster, 'testnet');
+    assert.equal(NETWORKS.mainnet.cluster, 'mainnet-beta');
+    assert.equal(NETWORKS.devnet.explorerCluster, 'devnet');
+    assert.equal(NETWORKS.testnet.explorerCluster, 'testnet');
+    assert.equal(NETWORKS.mainnet.explorerCluster, 'mainnet-beta');
+  });
+  it('USDC mint: devnet + mainnet terverifikasi, testnet TIDAK ADA (SOL-only)', () => {
+    assert.equal(NETWORKS.devnet.usdcMint, USDC_MINT);
+    assert.equal(NETWORKS.devnet.usdcMint, '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
+    assert.equal(NETWORKS.mainnet.usdcMint, MAINNET_USDC_MINT);
+    assert.equal(NETWORKS.mainnet.usdcMint, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+    assert.equal(NETWORKS.testnet.usdcMint, null);
+    assert.equal(NETWORKS.testnet.usdcSupported, false);
+    assert.equal(NETWORKS.devnet.usdcSupported, true);
+    assert.equal(NETWORKS.mainnet.usdcSupported, true);
+  });
+  it('hanya mainnet yang isMainnet', () => {
+    assert.equal(NETWORKS.devnet.isMainnet, false);
+    assert.equal(NETWORKS.testnet.isMainnet, false);
+    assert.equal(NETWORKS.mainnet.isMainnet, true);
+  });
+  it('petunjuk faucet per jaringan: devnet/testnet ada link, mainnet tidak ada faucet', () => {
+    assert.equal(NETWORKS.devnet.faucetUrl, 'https://faucet.solana.com');
+    assert.equal(NETWORKS.testnet.faucetUrl, 'https://faucet.solana.com');
+    assert.equal(NETWORKS.mainnet.faucetUrl, null);
+    assert.ok(NETWORKS.mainnet.faucetHint.includes('Tidak ada faucet'));
+    assert.ok(NETWORKS.devnet.faucetHint.includes('faucet.solana.com'));
+    assert.ok(NETWORKS.testnet.faucetHint.includes('USDC tidak tersedia'));
+  });
+  it('getNetwork fallback ke devnet untuk id tidak dikenal; isValidNetworkId ketat', () => {
+    assert.equal(getNetwork('mainnet').id, 'mainnet');
+    assert.equal(getNetwork('testnet').id, 'testnet');
+    assert.equal(getNetwork('localnet').id, 'devnet');
+    assert.equal(getNetwork('').id, 'devnet');
+    assert.equal(getNetwork(undefined).id, 'devnet');
+    assert.equal(isValidNetworkId('devnet'), true);
+    assert.equal(isValidNetworkId('mainnet'), true);
+    assert.equal(isValidNetworkId('localnet'), false);
+    assert.equal(isValidNetworkId(''), false);
+  });
+  it('explorer URL mengikuti jaringan aktif (default devnet)', () => {
+    assert.equal(explorerTxUrl('sig123'), 'https://explorer.solana.com/tx/sig123?cluster=devnet');
+    assert.equal(explorerTxUrl('sig123', 'testnet'), 'https://explorer.solana.com/tx/sig123?cluster=testnet');
+    assert.equal(explorerTxUrl('sig123', 'mainnet'), 'https://explorer.solana.com/tx/sig123?cluster=mainnet-beta');
+    assert.equal(explorerAddressUrl(DEMO_ADDR, 'mainnet'), `https://explorer.solana.com/address/${DEMO_ADDR}?cluster=mainnet-beta`);
+    assert.equal(explorerAddressUrl(DEMO_ADDR, 'bogus'), `https://explorer.solana.com/address/${DEMO_ADDR}?cluster=devnet`);
+  });
+  it('parseBillLink: USDC devnet hanya di devnet, USDC mainnet hanya di mainnet', () => {
+    const devnetUsdc = buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '1', token: USDC_MINT, label: 'Konekta' });
+    const mainnetUsdc = buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '1', token: MAINNET_USDC_MINT, label: 'Konekta' });
+    assert.equal(parseBillLink(devnetUsdc, 'devnet').token, 'USDC');
+    assert.equal(parseBillLink(mainnetUsdc, 'mainnet').token, 'USDC');
+    assert.equal(parseBillLink(mainnetUsdc, 'mainnet').tokenMint, MAINNET_USDC_MINT);
+    assert.throws(() => parseBillLink(devnetUsdc, 'mainnet'), /tidak didukung/);
+    assert.throws(() => parseBillLink(mainnetUsdc, 'devnet'), /tidak didukung/);
+  });
+  it('parseBillLink: USDC ditolak di testnet (SOL-only); SOL diterima di semua jaringan', () => {
+    const devnetUsdc = buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '1', token: USDC_MINT, label: 'Konekta' });
+    assert.throws(() => parseBillLink(devnetUsdc, 'testnet'), /tidak didukung/);
+    const sol = buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '0.5', label: 'Konekta' });
+    for (const net of ['devnet', 'testnet', 'mainnet']) {
+      assert.equal(parseBillLink(sol, net).token, 'SOL');
+    }
+  });
+});
+
+// Hanya memeriksa wiring (filter ada, ganti jaringan memutus wallet, panel
+// konfirmasi ekstra mainnet ada) — perilaku akhir diverifikasi lewat
+// screenshot Playwright, bukan di sini.
+describe('Network filter — wiring di index.html, app.js, styles.css', () => {
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const css = readFileSync(join(ROOT, 'styles.css'), 'utf8');
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
+  it('header punya filter segmented Devnet / Testnet / Mainnet + pill jaringan aktif', () => {
+    assert.ok(html.includes('class="network-filter"'), 'tidak ada .network-filter di header');
+    for (const net of ['devnet', 'testnet', 'mainnet']) {
+      assert.ok(html.includes(`data-network="${net}"`), `tidak ada tombol filter ${net}`);
+    }
+    assert.ok(html.includes('class="net-btn active" data-network="devnet"'), 'devnet bukan default aktif di HTML');
+    assert.ok(html.includes('id="network-pill"'), 'tidak ada #network-pill');
+    assert.ok(html.includes('DEVNET · BUKAN UANG ASLI'), 'pill default bukan DEVNET · BUKAN UANG ASLI');
+    assert.ok(!html.includes('badge-devnet'), 'badge statis lama masih ada di header');
+  });
+  it('styles.css punya warna per jaringan + pill per jaringan + varian mainnet merah', () => {
+    assert.ok(css.includes('.network-filter'), 'tidak ada aturan .network-filter');
+    assert.ok(css.includes('.net-btn.active[data-network="devnet"]'), 'tidak ada gaya aktif devnet');
+    assert.ok(css.includes('.net-btn.active[data-network="testnet"]'), 'tidak ada gaya aktif testnet');
+    assert.ok(css.includes('.net-btn.active[data-network="mainnet"]'), 'tidak ada gaya aktif mainnet');
+    assert.ok(css.includes('.network-pill.pill-devnet'), 'tidak ada .pill-devnet');
+    assert.ok(css.includes('.network-pill.pill-testnet'), 'tidak ada .pill-testnet');
+    assert.ok(css.includes('.network-pill.pill-mainnet'), 'tidak ada .pill-mainnet');
+    assert.ok(css.includes('.card.warn.mainnet'), 'tidak ada varian kotak peringatan mainnet');
+    assert.ok(css.includes('.confirm.danger'), 'tidak ada gaya panel konfirmasi ekstra mainnet');
+    assert.ok(css.includes('.btn.danger'), 'tidak ada gaya tombol bahaya mainnet');
+  });
+  it('kotak peringatan + footer + petunjuk faucet punya id dinamis', () => {
+    assert.ok(html.includes('id="warn-box"'), 'tidak ada #warn-box');
+    assert.ok(html.includes('id="warn-title"'), 'tidak ada #warn-title');
+    assert.ok(html.includes('id="warn-text"'), 'tidak ada #warn-text');
+    assert.ok(html.includes('id="faucet-hint"'), 'tidak ada #faucet-hint');
+    assert.ok(html.includes('id="footer-network"'), 'tidak ada #footer-network');
+    assert.ok(html.includes('id="footer-usdc"'), 'tidak ada #footer-usdc');
+    assert.ok(html.includes('id="bill-network-note"'), 'tidak ada #bill-network-note');
+    assert.ok(html.includes('id="cf-warn"'), 'tidak ada #cf-warn di panel konfirmasi');
+  });
+  it('app.js: ganti jaringan memutus wallet dan menyimpan pilihan (default devnet)', () => {
+    assert.ok(app.includes('function switchNetwork(id)'), 'tidak ada switchNetwork');
+    assert.ok(app.includes('disconnectWallet();'), 'switchNetwork tidak memutus wallet');
+    assert.ok(app.includes('konekta:network:v1'), 'tidak ada kunci localStorage jaringan');
+    assert.ok(app.includes('state.networkId = loadStoredNetwork()'), 'init tidak memuat jaringan tersimpan');
+    assert.ok(app.includes('DEFAULT_NETWORK_ID'), 'default jaringan tidak memakai DEFAULT_NETWORK_ID');
+    assert.ok(app.includes("b.addEventListener('click', () => switchNetwork(b.dataset.network))"), 'tombol filter tidak terhubung ke switchNetwork');
+    assert.ok(app.includes('function renderNetwork()'), 'tidak ada renderNetwork');
+    assert.ok(app.includes('MAINNET · UANG ASLI'), 'pill mainnet tidak ada di renderNetwork');
+  });
+  it('app.js: RPC, cluster Phantom, dan Explorer mengikuti jaringan aktif', () => {
+    assert.ok(app.includes('currentNetwork().rpc'), 'rpc() tidak memakai RPC jaringan aktif');
+    assert.ok(app.includes('cluster: currentNetwork().cluster'), 'deep link Phantom tidak memakai cluster jaringan aktif');
+    assert.ok(app.includes('explorerAddressUrl(state.address, state.networkId)'), 'link Explorer alamat tidak mengikuti jaringan');
+    assert.ok(app.includes('explorerTxUrl(h.signature, state.networkId)'), 'link Explorer riwayat tidak mengikuti jaringan');
+    assert.ok(app.includes('explorerTxUrl(sig, state.networkId)'), 'link Explorer hasil kirim tidak mengikuti jaringan');
+    assert.ok(app.includes('currentNetwork().usdcMint'), 'mint USDC tidak mengikuti jaringan aktif');
+  });
+  it('app.js: USDC dinonaktifkan di testnet (saldo, opsi token, kirim, tagihan)', () => {
+    assert.ok(app.includes('function renderTokenOptions()'), 'tidak ada renderTokenOptions');
+    assert.ok(app.includes('usdcOpt.disabled = !net.usdcSupported'), 'opsi USDC tidak dinonaktifkan di testnet');
+    assert.ok(app.includes('net.usdcSupported'), 'loadBalances tidak memeriksa usdcSupported');
+    assert.ok(app.includes("setError($('send-error'), 'USDC tidak tersedia di Testnet — pilih SOL.')"), 'reviewSend tidak menolak USDC di testnet');
+    assert.ok(app.includes("setError($('bill-error'), 'USDC tidak tersedia di Testnet — pilih SOL.')"), 'createBill tidak menolak USDC di testnet');
+  });
+  it('app.js: struk hanya tampil di jaringan tempatnya dibuat', () => {
+    assert.ok(app.includes('network: state.networkId'), 'struk baru tidak menyimpan jaringan');
+    assert.ok(app.includes("(r.network || DEFAULT_NETWORK_ID) === state.networkId"), 'renderReceipts tidak memfilter struk per jaringan');
+  });
+  it('konfirmasi ekstra mainnet WAJIB sebelum kirim apa pun (kirim, link, tagihan)', () => {
+    assert.ok(html.includes('id="send-confirm-mainnet"'), 'tidak ada panel konfirmasi ekstra mainnet');
+    assert.ok(html.includes('id="btn-send-confirm-mainnet"'), 'tidak ada tombol kirim mainnet');
+    assert.ok(html.includes('id="btn-send-cancel-mainnet"'), 'tidak ada tombol batal mainnet');
+    assert.ok(html.includes('Transaksi ini memakai <b>UANG ASLI</b> dan <b>tidak bisa dibatalkan</b>'), 'panel mainnet tidak memuat peringatan uang asli');
+    assert.ok(app.includes('currentNetwork().isMainnet && !draft.mainnetConfirmed'), 'confirmSend tidak menggerbang kirim mainnet');
+    assert.ok(app.includes('state.sendDraft.mainnetConfirmed = true'), 'tombol mainnet tidak menandai draft terkonfirmasi');
+    assert.ok(app.includes("$('mcf-token').textContent"), 'panel mainnet tidak mengisi token');
+    assert.ok(app.includes("$('mcf-amount').textContent"), 'panel mainnet tidak mengisi jumlah');
+    assert.ok(app.includes("$('mcf-to').textContent"), 'panel mainnet tidak mengisi penerima');
+  });
+  it('disconnectWallet membersihkan draft + panel mainnet (bug lama: renderBalances tidak ada)', () => {
+    assert.ok(app.includes('function renderBalances()'), 'renderBalances tidak didefinisikan (tombol Putuskan melempar ReferenceError)');
+    assert.ok(app.includes("show($('send-confirm-mainnet'), false)"), 'disconnect tidak menyembunyikan panel mainnet');
+    assert.ok(app.includes('state.sendDraft = null;'), 'disconnect tidak membersihkan draft kirim');
+  });
+  it('styles.css: [hidden] menang atas display author (bug lama: tombol Putuskan/Install tetap tampil)', () => {
+    assert.ok(css.includes('[hidden]'), 'tidak ada aturan [hidden] di styles.css');
+    assert.ok(css.includes('display: none !important'), 'aturan [hidden] tidak memakai !important');
+  });
+  it('service worker cache dibump ke v5 (file shell berubah)', () => {
+    assert.ok(sw.includes("CACHE_VERSION = 'konekta-v5'"), 'CACHE_VERSION bukan konekta-v5');
   });
 });
