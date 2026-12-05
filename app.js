@@ -85,28 +85,28 @@ function renderNetwork() {
     b.classList.toggle('active', b.dataset.network === net.id);
   });
   const pill = $('network-pill');
-  pill.textContent = net.isMainnet ? 'MAINNET · UANG ASLI' : `${net.label.toUpperCase()} · BUKAN UANG ASLI`;
+  pill.textContent = net.isMainnet ? 'MAINNET · REAL MONEY' : `${net.label.toUpperCase()} · NOT REAL MONEY`;
   pill.className = `network-pill pill-${net.id}`;
   const warnBox = $('warn-box');
   warnBox.classList.toggle('mainnet', net.isMainnet);
   if (net.isMainnet) {
-    $('warn-title').textContent = '⚠ MAINNET — UANG ASLI.';
-    $('warn-text').innerHTML = ' Semua transaksi di jaringan ini memakai <b>dana sungguhan</b> dan <b>tidak bisa dibatalkan</b>. Periksa alamat penerima dengan teliti. Aplikasi ini <b>tidak pernah</b> meminta seed phrase atau private key — jangan pernah memasukkannya di mana pun.';
+    $('warn-title').textContent = '⚠ MAINNET — REAL MONEY.';
+    $('warn-text').innerHTML = ' All transactions on this network use <b>real money</b> and <b>cannot be reversed</b>. Check the recipient address carefully. This app <b>never</b> asks for a seed phrase or private key — never enter them anywhere.';
   } else {
-    $('warn-title').textContent = `⚠ Hanya jaringan ${net.id} (testnet).`;
-    $('warn-text').innerHTML = ' Semua saldo dan transaksi di sini <b>bukan uang asli</b> dan tidak ada nilainya. Aplikasi ini <b>tidak pernah</b> meminta seed phrase atau private key — jangan pernah memasukkannya di mana pun.';
+    $('warn-title').textContent = `⚠ ${net.label} only (test network).`;
+    $('warn-text').innerHTML = ' All balances and transactions here are <b>not real money</b> and have no value. This app <b>never</b> asks for a seed phrase or private key — never enter them anywhere.';
   }
-  $('footer-network').innerHTML = `Jaringan: Solana ${net.label} · RPC publik <span class="mono">${net.rpc.replace('https://', '')}</span>`;
+  $('footer-network').innerHTML = `Network: Solana ${net.label} · Public RPC <span class="mono">${net.rpc.replace('https://', '')}</span>`;
   if (net.usdcSupported) {
-    $('footer-usdc').innerHTML = `USDC ${net.id} (Circle): <span class="mono">${net.usdcMint.slice(0, 6)}…${net.usdcMint.slice(-7)}</span> · 6 desimal`;
+    $('footer-usdc').innerHTML = `USDC ${net.id} (Circle): <span class="mono">${net.usdcMint.slice(0, 6)}…${net.usdcMint.slice(-7)}</span> · 6 decimals`;
   } else {
-    $('footer-usdc').textContent = 'USDC tidak tersedia di Testnet — Circle hanya menerbitkan USDC di Devnet untuk testing.';
+    $('footer-usdc').textContent = 'USDC is not available on Testnet — Circle only issues USDC on Devnet for testing.';
   }
   $('faucet-hint').textContent = net.faucetHint;
   $('cf-warn').textContent = net.isMainnet
-    ? 'MAINNET — uang asli. Transaksi ditandatangani di wallet kamu dan tidak bisa dibatalkan.'
-    : 'TESTNET — bukan uang asli. Transaksi ditandatangani di wallet kamu.';
-  $('bill-network-note').textContent = `Data by CoinGecko · Tagihan dibayar ke alamat wallet kamu (${net.id}${net.isMainnet ? ', UANG ASLI' : ', bukan uang asli'}).`;
+    ? 'MAINNET — real money. The transaction is signed in your wallet and cannot be reversed.'
+    : 'TESTNET — not real money. The transaction is signed in your wallet.';
+  $('bill-network-note').textContent = `Data by CoinGecko · Bills are paid to your wallet address (${net.id}${net.isMainnet ? ', REAL MONEY' : ', not real money'}).`;
   document.title = net.id === 'devnet' ? 'Konekta — Devnet' : `Konekta — ${net.label}`;
   const solSub = $('sol-sub');
   if (solSub) solSub.textContent = `Solana · ${net.id}`;
@@ -114,7 +114,7 @@ function renderNetwork() {
   if (usdcSub) {
     usdcSub.innerHTML = net.usdcSupported
       ? `Circle USDC · ${net.id} · <span class="mono" id="usdc-mint-short">—</span>`
-      : 'USDC tidak tersedia di Testnet';
+      : 'USDC is not available on Testnet';
   }
   renderTokenOptions();
   renderBalances();
@@ -131,7 +131,7 @@ function renderTokenOptions() {
     const usdcOpt = sel.querySelector('option[value="USDC"]');
     if (!usdcOpt) continue;
     usdcOpt.disabled = !net.usdcSupported;
-    usdcOpt.textContent = net.usdcSupported ? `USDC (${net.id})` : 'USDC (tidak tersedia di Testnet)';
+    usdcOpt.textContent = net.usdcSupported ? `USDC (${net.id})` : 'USDC (not available on Testnet)';
     if (sel.value === 'USDC' && !net.usdcSupported) sel.value = 'SOL';
   }
 }
@@ -164,11 +164,11 @@ async function rpc(method, params = []) {
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       });
       if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
-        lastError = new Error(`RPC sibuk (HTTP ${res.status}) — coba lagi.`);
+        lastError = new Error(`RPC busy (HTTP ${res.status}) — retrying.`);
         await sleep(attempt === 0 ? 600 : 1500);
         continue;
       }
-      if (!res.ok) throw new Error(`RPC gagal (HTTP ${res.status}).`);
+      if (!res.ok) throw new Error(`RPC failed (HTTP ${res.status}).`);
       const data = await res.json();
       if (data.error) throw new Error(`RPC: ${data.error.message || 'error'}`);
       return data.result;
@@ -200,7 +200,7 @@ async function copyText(text, btn) {
     // Simpan innerHTML (bukan textContent) supaya ikon SVG di dalam tombol
     // ikut kembali setelah feedback "Disalin ✓" selesai.
     const old = btn.innerHTML;
-    btn.textContent = 'Disalin ✓';
+    btn.textContent = 'Copied ✓';
     setTimeout(() => { btn.innerHTML = old; }, 1500);
   }
 }
@@ -242,9 +242,9 @@ function showPhantomStatus(msg) {
 /** Teks hint kartu Dompet: beda bila tidak ada wallet yang ter-inject di browser ini. */
 function defaultWalletHint() {
   if (detectProvider()) {
-    return 'Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.';
+    return 'Supports Phantom and Solflare in the browser. Transactions are signed in your own wallet.';
   }
-  return 'Tidak ada wallet terdeteksi di browser ini.';
+  return 'No wallet detected in this browser.';
 }
 
 async function connectWallet() {
@@ -260,9 +260,9 @@ async function connectWallet() {
       state.connectionType = 'injected';
       state.connected = true;
       await enterAddress(address, true);
-      $('wallet-hint').textContent = `Terhubung ke ${found.name}. Transaksi ditandatangani di wallet kamu.`;
+      $('wallet-hint').textContent = `Connected to ${found.name}. Transactions are signed in your wallet.`;
     } catch (e) {
-      setError($('wallet-error'), `Gagal menghubungkan wallet: ${friendlyWalletError(e)}`);
+      setError($('wallet-error'), `Failed to connect wallet: ${friendlyWalletError(e)}`);
     }
     return;
   }
@@ -284,14 +284,14 @@ async function connectWallet() {
 function startPhantomDeeplinkConnect() {
   const nacl = naclLib();
   if (!nacl) {
-    setError($('wallet-error'), 'Pustaka enkripsi (tweetnacl) gagal dimuat — periksa koneksi internet, lalu muat ulang halaman.');
+    setError($('wallet-error'), 'Encryption library (tweetnacl) failed to load — check your internet connection, then reload the page.');
     return;
   }
   let keypair;
   try {
     keypair = generateDappKeypair(nacl);
   } catch (e) {
-    setError($('wallet-error'), `Gagal membuat kunci sesi: ${e.message}`);
+    setError($('wallet-error'), `Failed to create the session key: ${e.message}`);
     return;
   }
   const stored = writePhantomStore(
@@ -299,7 +299,7 @@ function startPhantomDeeplinkConnect() {
     base58Encode(keypair.secretKey), PHANTOM_PENDING_CONNECT_TTL_MS,
   );
   if (!stored) {
-    setError($('wallet-error'), 'Browser memblokir penyimpanan sesi — koneksi deep link tidak bisa dipakai. Coba buka aplikasi ini di browser dalam aplikasi Phantom.');
+    setError($('wallet-error'), 'This browser blocks session storage — deep-link connection cannot be used. Try opening this app in the browser inside the Phantom app.');
     return;
   }
   const base = phantomBaseUrl();
@@ -312,20 +312,20 @@ function startPhantomDeeplinkConnect() {
       cluster: currentNetwork().cluster,
     });
   } catch (e) {
-    setError($('wallet-error'), `Gagal membuat link koneksi Phantom: ${e.message}`);
+    setError($('wallet-error'), `Failed to create the Phantom connection link: ${e.message}`);
     return;
   }
   const btn = $('btn-connect');
   btn.disabled = true;
-  btn.textContent = 'Membuka Phantom…';
-  showPhantomStatus('Membuka aplikasi Phantom… setujui koneksi di sana, lalu kamu kembali ke sini.');
+  btn.textContent = 'Opening Phantom…';
+  showPhantomStatus('Opening the Phantom app… approve the connection there, then you will return here.');
   // Navigasi keluar ke Phantom; halaman ini dimuat ulang saat Phantom kembali.
   navigateToPhantom(url);
 }
 
 function friendlyWalletError(e) {
   const msg = String((e && e.message) || e);
-  if (/user rejected/i.test(msg) || /4001/.test(msg)) return 'Koneksi ditolak di wallet.';
+  if (/user rejected/i.test(msg) || /4001/.test(msg)) return 'Connection rejected in the wallet.';
   return msg;
 }
 
@@ -442,18 +442,18 @@ async function handlePhantomReturn() {
     if (parsed.kind === 'sign') clearPendingSend();
     const code = parsed.error.code || '';
     const msg = /userRejected/i.test(code) || /reject/i.test(code)
-      ? 'Dibatalkan di Phantom — tidak ada yang dikirim.'
-      : `Phantom menolak permintaan (${code}${parsed.error.message ? `: ${parsed.error.message}` : ''}) — tidak ada yang dikirim.`;
+      ? 'Cancelled in Phantom — nothing was sent.'
+      : `Phantom rejected the request (${code}${parsed.error.message ? `: ${parsed.error.message}` : ''}) — nothing was sent.`;
     setError($('wallet-error'), msg);
     return true;
   }
   if (!parsed.phantomEncryptionPublicKey || !parsed.nonce || !parsed.data) {
-    setError($('wallet-error'), 'Phantom kembali tanpa data yang lengkap — coba hubungkan lagi.');
+    setError($('wallet-error'), 'Phantom returned without complete data — try connecting again.');
     return true;
   }
   const nacl = naclLib();
   if (!nacl) {
-    setError($('wallet-error'), 'Pustaka enkripsi (tweetnacl) gagal dimuat — muat ulang halaman dan coba lagi.');
+    setError($('wallet-error'), 'Encryption library (tweetnacl) failed to load — reload the page and try again.');
     return true;
   }
   try {
@@ -463,14 +463,14 @@ async function handlePhantomReturn() {
       // lama. Bila sudah kedaluwarsa (>10 menit), tetap error yang ramah.
       const secretB58 = readPhantomStore(localStorage, sessionStorage, PHANTOM_SESSION_KEYS.dappSecret, PHANTOM_PENDING_CONNECT_TTL_MS);
       if (!secretB58) {
-        throw new Error('Sesi koneksi tidak ditemukan — tab mungkin tertutup saat membuka Phantom. Coba hubungkan lagi.');
+        throw new Error('Connection session not found — the tab may have closed while opening Phantom. Try connecting again.');
       }
       const dappSecret = base58Decode(secretB58);
       const sharedSecret = deriveSharedSecret(nacl, parsed.phantomEncryptionPublicKey, dappSecret);
       const data = decryptPhantomResponse(nacl, parsed.data, parsed.nonce, sharedSecret);
       if (!data || !data.public_key || !isValidAddress(data.public_key)
         || typeof data.session !== 'string' || data.session === '') {
-        throw new Error('Respons koneksi Phantom tidak valid.');
+        throw new Error('Invalid Phantom connection response.');
       }
       // Simpan sesi; kunci rahasia ephemeral dapp tidak lagi dibutuhkan —
       // hapus dari kedua penyimpanan begitu shared secret terbentuk.
@@ -489,29 +489,29 @@ async function handlePhantomReturn() {
       state.provider = null;
       state.providerName = 'Phantom (deep link)';
       await enterAddress(data.public_key, true);
-      $('wallet-hint').textContent = 'Terhubung ke Phantom lewat deep link. Transaksi ditandatangani di aplikasi Phantom.';
+      $('wallet-hint').textContent = 'Connected to Phantom via deep link. Transactions are signed in the Phantom app.';
       return true;
     }
     // kind === 'sign': Phantom mengembalikan signature transaksi.
     if (!restorePhantomSession()) {
-      throw new Error('Sesi Phantom tidak ditemukan — tab mungkin tertutup saat membuka Phantom. Coba kirim lagi.');
+      throw new Error('Phantom session not found — the tab may have closed while opening Phantom. Try sending again.');
     }
     const sharedSecret = state.sharedSecret;
     const data = decryptPhantomResponse(nacl, parsed.data, parsed.nonce, sharedSecret);
     if (!data || typeof data.signature !== 'string' || data.signature === '') {
-      throw new Error('Respons tanda tangan Phantom tidak valid.');
+      throw new Error('Invalid Phantom signature response.');
     }
     const pending = readPendingSend();
     clearPendingSend();
     if (!pending) {
-      throw new Error('Signature diterima dari Phantom, tapi tidak ada pengiriman yang menunggu — struk tidak bisa dibuat. Cek riwayat on-chain alamat kamu.');
+      throw new Error('Signature received from Phantom, but no send is waiting — the receipt cannot be created. Check the on-chain history of your address.');
     }
     renderWallet();
     await handleSentSignature(data.signature, pending);
     return true;
   } catch (e) {
     clearPendingSend();
-    setError($('wallet-error'), e.message || 'Gagal memproses kembalian dari Phantom.');
+    setError($('wallet-error'), e.message || 'Failed to process the Phantom return.');
     return true;
   }
 }
@@ -535,7 +535,7 @@ async function viewAddress() {
   const addr = $('input-address').value.trim();
   setError($('wallet-error'), null);
   if (!isValidAddress(addr)) {
-    setError($('wallet-error'), 'Alamat tidak valid — harus 44 karakter base58.');
+    setError($('wallet-error'), 'Invalid address — it must be 44 base58 characters.');
     return;
   }
   await enterAddress(addr, false);
@@ -552,14 +552,14 @@ async function enterAddress(address, connected) {
 function renderWallet() {
   const status = $('wallet-status');
   if (state.address) {
-    const mode = state.connected ? `Terhubung (${state.providerName})` : 'Mode hanya-baca';
+    const mode = state.connected ? `Connected (${state.providerName})` : 'Read-only mode';
     status.innerHTML = `${mode} · <span class="mono">${shortAddress(state.address, 6, 6)}</span> ` +
       `<a href="${explorerAddressUrl(state.address, state.networkId)}" target="_blank" rel="noopener">Explorer ↗</a>`;
   } else {
-    status.textContent = 'Belum terhubung.';
+    status.textContent = 'Not connected.';
   }
   show($('btn-disconnect'), !!state.address);
-  $('btn-connect').textContent = state.connected ? 'Terhubung ✓' : 'Hubungkan Wallet';
+  $('btn-connect').textContent = state.connected ? 'Connected ✓' : 'Connect Wallet';
   $('btn-connect').disabled = state.connected;
   show($('send-needs-wallet'), !state.connected);
   show($('send-form'), state.connected);
@@ -591,8 +591,8 @@ async function loadBalances() {
   setError($('balance-error'), null);
   show($('balance-empty'), false);
   show($('balance-list'), true);
-  $('bal-sol').textContent = 'Memuat…';
-  $('bal-usdc').textContent = net.usdcSupported ? 'Memuat…' : 'tidak tersedia di Testnet';
+  $('bal-sol').textContent = 'Loading…';
+  $('bal-usdc').textContent = net.usdcSupported ? 'Loading…' : 'not available on Testnet';
   try {
     // Testnet tidak punya USDC (Circle tidak menerbitkannya di sana):
     // jangan panggil getTokenAccountsByOwner/getTokenSupply untuk mint yang
@@ -624,13 +624,13 @@ async function loadBalances() {
         ui = amt.uiAmountString;
       }
       state.usdcRaw = { amount: total.toString(), uiAmountString: ui };
-      $('bal-usdc').textContent = state.usdcKnown ? `${ui} USDC` : 'tidak diketahui';
+      $('bal-usdc').textContent = state.usdcKnown ? `${ui} USDC` : 'unknown';
       const mintShort = $('usdc-mint-short');
       if (mintShort) mintShort.textContent = `${net.usdcMint.slice(0, 6)}…${net.usdcMint.slice(-7)}`;
     } else {
       state.usdcRaw = null;
       state.usdcKnown = false;
-      $('bal-usdc').textContent = 'tidak tersedia di Testnet';
+      $('bal-usdc').textContent = 'not available on Testnet';
     }
     const link = $('addr-link');
     link.textContent = shortAddress(state.address, 8, 8);
@@ -638,20 +638,20 @@ async function loadBalances() {
     renderSendHint();
   } catch (e) {
     state.solLamports = null; state.usdcRaw = null; state.usdcKnown = false;
-    $('bal-sol').textContent = 'tidak diketahui';
-    $('bal-usdc').textContent = net.usdcSupported ? 'tidak diketahui' : 'tidak tersedia di Testnet';
-    setError($('balance-error'), `Gagal memuat saldo: ${e.message}`);
+    $('bal-sol').textContent = 'unknown';
+    $('bal-usdc').textContent = net.usdcSupported ? 'unknown' : 'not available on Testnet';
+    setError($('balance-error'), `Failed to load balance: ${e.message}`);
   }
 }
 
 function renderSendHint() {
   const hint = $('send-balance-hint');
-  if (state.solLamports !== null) hint.textContent = `(saldo ${formatSol(state.solLamports)})`;
+  if (state.solLamports !== null) hint.textContent = `(balance ${formatSol(state.solLamports)})`;
 }
 
 // ------------------------------------------------------------ harga live ---
 // Kurs dari endpoint PUBLIK CoinGecko — tanpa API key, tanpa akun.
-// Bila gagal (offline / rate limit), tampilkan "harga tidak tersedia" —
+// Bila gagal (offline / rate limit), tampilkan "price unavailable" —
 // aplikasi TIDAK PERNAH mengarang harga.
 async function fetchRates() {
   let lastError = null;
@@ -663,13 +663,13 @@ async function fetchRates() {
         await sleep(800 * (attempt + 1));
         continue;
       }
-      if (!res.ok) throw new Error(`CoinGecko gagal (HTTP ${res.status}).`);
+      if (!res.ok) throw new Error(`CoinGecko failed (HTTP ${res.status}).`);
       const data = await res.json();
       const sol = data && data.solana;
       const usdc = data && data['usd-coin'];
       if (!sol || typeof sol.idr !== 'number' || typeof sol.usd !== 'number'
         || !usdc || typeof usdc.idr !== 'number' || typeof usdc.usd !== 'number') {
-        throw new Error('Format harga CoinGecko tidak dikenal.');
+        throw new Error('Unrecognized CoinGecko price format.');
       }
       state.rates = { solIdr: sol.idr, solUsd: sol.usd, usdcIdr: usdc.idr, usdcUsd: usdc.usd, fetchedAt: Date.now() };
       state.ratesError = false;
@@ -690,15 +690,15 @@ function renderPrice() {
   const updated = $('price-updated');
   if (state.rates) {
     const idr = state.rates.solIdr.toLocaleString('id-ID');
-    const usd = state.rates.solUsd.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const usd = state.rates.solUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     values.textContent = `Rp${idr} / $${usd}`;
-    updated.textContent = `Diperbarui ${new Date(state.rates.fetchedAt).toLocaleTimeString('id-ID')} · Data by CoinGecko`;
+    updated.textContent = `Updated ${new Date(state.rates.fetchedAt).toLocaleTimeString('en-US')} · Data by CoinGecko`;
     setError($('price-error'), null);
   } else {
-    values.textContent = 'harga tidak tersedia';
+    values.textContent = 'price unavailable';
     updated.textContent = 'Data by CoinGecko';
     if (state.ratesError) {
-      setError($('price-error'), 'Gagal mengambil harga dari CoinGecko — periksa koneksi internet, lalu ketuk "↻ Harga".');
+      setError($('price-error'), 'Failed to fetch the price from CoinGecko — check your internet connection, then tap "↻ Price".');
     }
   }
 }
@@ -708,7 +708,7 @@ async function loadHistory() {
   setError($('history-error'), null);
   show($('history-empty'), false);
   const list = $('history-list');
-  list.innerHTML = '<li class="muted">Memuat riwayat…</li>';
+  list.innerHTML = '<li class="muted">Loading history…</li>';
   show(list, true);
   try {
     let sigs = await rpc('getSignaturesForAddress', [state.address, { limit: 10 }]);
@@ -720,7 +720,7 @@ async function loadHistory() {
     if (!sigs.length) {
       list.innerHTML = '';
       show($('history-empty'), true);
-      $('history-empty').textContent = `Belum ada transaksi untuk alamat ini di ${state.networkId}.`;
+      $('history-empty').textContent = `No transactions for this address on ${state.networkId}.`;
       show(list, false);
       state.history = [];
       return;
@@ -732,15 +732,15 @@ async function loadHistory() {
       try {
         const tx = await rpc('getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
         if (tx) rows.push(extractTxSummary(tx, state.address));
-        else rows.push({ signature: s.signature, time: s.blockTime, status: s.err ? 'gagal' : 'berhasil', solDeltaLamports: null, tokenDelta: null, kind: 'lainnya' });
+        else rows.push({ signature: s.signature, time: s.blockTime, status: s.err ? 'failed' : 'success', solDeltaLamports: null, tokenDelta: null, kind: 'other' });
       } catch {
-        rows.push({ signature: s.signature, time: s.blockTime, status: s.err ? 'gagal' : 'berhasil', solDeltaLamports: null, tokenDelta: null, kind: 'lainnya' });
+        rows.push({ signature: s.signature, time: s.blockTime, status: s.err ? 'failed' : 'success', solDeltaLamports: null, tokenDelta: null, kind: 'other' });
       }
     }
     state.history = rows;
     renderHistory();
   } catch (e) {
-    setError($('history-error'), `Gagal memuat riwayat: ${e.message}`);
+    setError($('history-error'), `Failed to load history: ${e.message}`);
   }
 }
 
@@ -749,13 +749,13 @@ function renderHistory() {
   const empty = $('history-empty');
   if (!state.address) {
     show(empty, true);
-    empty.textContent = 'Hubungkan wallet atau masukkan alamat untuk melihat riwayat.';
+    empty.textContent = 'Connect your wallet or enter an address to view history.';
     show(list, false);
     return;
   }
   if (!state.history.length) {
     show(empty, true);
-    empty.textContent = `Belum ada transaksi untuk alamat ini di ${state.networkId}.`;
+    empty.textContent = `No transactions for this address on ${state.networkId}.`;
     show(list, false);
     return;
   }
@@ -764,8 +764,8 @@ function renderHistory() {
   list.innerHTML = state.history.map((h) => {
     let amountHtml = '<span class="muted">—</span>';
     if (h.tokenDelta) {
-      const sign = h.tokenDelta.direction === 'kirim' ? '−' : '+';
-      const cls = h.tokenDelta.direction === 'kirim' ? 'out' : 'in';
+      const sign = h.tokenDelta.direction === 'send' ? '−' : '+';
+      const cls = h.tokenDelta.direction === 'send' ? 'out' : 'in';
       amountHtml = `<span class="h-amount ${cls}">${sign}${h.tokenDelta.uiAmountString} USDC</span>`;
     } else if (h.solDeltaLamports !== null && h.solDeltaLamports !== 0n) {
       const sign = h.solDeltaLamports < 0n ? '−' : '+';
@@ -773,10 +773,10 @@ function renderHistory() {
       const abs = h.solDeltaLamports < 0n ? -h.solDeltaLamports : h.solDeltaLamports;
       amountHtml = `<span class="h-amount ${cls}">${sign}${lamportsToSol(abs)} SOL</span>`;
     }
-    const kind = h.kind === 'kirim' ? 'Kirim' : h.kind === 'terima' ? 'Terima' : 'Transaksi';
-    const pill = h.status === 'berhasil'
-      ? '<span class="pill ok">Berhasil</span>'
-      : '<span class="pill bad">Gagal</span>';
+    const kind = h.kind === 'send' ? 'Send' : h.kind === 'receive' ? 'Receive' : 'Transaction';
+    const pill = h.status === 'success'
+      ? '<span class="pill ok">Success</span>'
+      : '<span class="pill bad">Failed</span>';
     return `<li>
       <div class="h-top"><span><strong>${kind}</strong> ${pill}</span>${amountHtml}</div>
       <div class="h-meta"><span>${formatTime(h.time)}</span>
@@ -786,13 +786,25 @@ function renderHistory() {
 }
 
 // ------------------------------------------------------------ struk --------
+// Stored receipts used Indonesian statuses before the UI switched to English
+// ('lunas'/'menunggu'/'gagal'); map them so old receipts still render.
+const LEGACY_RECEIPT_STATUS = { lunas: 'settled', menunggu: 'pending', gagal: 'failed' };
+
 function loadReceipts() {
   try {
     const raw = localStorage.getItem(RECEIPTS_KEY);
     const arr = raw ? JSON.parse(raw) : [];
+    let migrated = false;
     state.receipts = Array.isArray(arr)
-      ? arr.filter((r) => r && typeof r.signature === 'string').slice(0, 20)
+      ? arr.filter((r) => r && typeof r.signature === 'string').map((r) => {
+        if (LEGACY_RECEIPT_STATUS[r.status]) {
+          migrated = true;
+          return { ...r, status: LEGACY_RECEIPT_STATUS[r.status] };
+        }
+        return r;
+      }).slice(0, 20)
       : [];
+    if (migrated) persistReceipts();
   } catch {
     state.receipts = [];
   }
@@ -835,20 +847,20 @@ function renderReceipts() {
   show(empty, false);
   show(list, true);
   list.innerHTML = visible.map((r) => {
-    const pill = r.status === 'lunas'
-      ? '<span class="pill ok">Lunas</span>'
-      : r.status === 'gagal'
-        ? '<span class="pill bad">Gagal</span>'
-        : '<span class="pill warn">Menunggu</span>';
-    const recheck = r.status === 'menunggu'
-      ? `<button class="btn small" type="button" data-recheck="${r.signature}">Periksa status</button>`
+    const pill = r.status === 'settled'
+      ? '<span class="pill ok">Settled</span>'
+      : r.status === 'failed'
+        ? '<span class="pill bad">Failed</span>'
+        : '<span class="pill warn">Pending</span>';
+    const recheck = r.status === 'pending'
+      ? `<button class="btn small" type="button" data-recheck="${r.signature}">Check status</button>`
       : '';
     const note = r.note ? ` · ${escapeHtml(r.note)}` : '';
     return `<li>
-      <div class="h-top"><span><strong>Struk</strong> ${pill}</span><span class="h-amount out">−${escapeHtml(r.amount)} ${r.token}</span></div>
+      <div class="h-top"><span><strong>Receipt</strong> ${pill}</span><span class="h-amount out">−${escapeHtml(r.amount)} ${r.token}</span></div>
       <div class="h-meta"><span>${formatTime(r.time)}${note}</span>
       <a href="${explorerTxUrl(r.signature, r.network || DEFAULT_NETWORK_ID)}" target="_blank" rel="noopener">${shortAddress(r.signature, 6, 6)} ↗</a></div>
-      <div class="h-meta"><span>Ke: ${shortAddress(r.recipient, 6, 6)}</span>${recheck}</div>
+      <div class="h-meta"><span>To: ${shortAddress(r.recipient, 6, 6)}</span>${recheck}</div>
     </li>`;
   }).join('');
 }
@@ -861,25 +873,25 @@ async function pollConfirmation(signature, timeoutMs = 30_000) {
       const res = await rpc('getSignatureStatuses', [[signature]]);
       const info = res && res.value ? res.value[0] : null;
       const status = receiptStatusFromSignatureStatus(info === undefined ? null : info);
-      if (status !== 'menunggu') return status;
+      if (status !== 'pending') return status;
     } catch {
       // RPC gagal sesaat — coba lagi sampai timeout
     }
     await sleep(3000);
   }
-  return 'menunggu';
+  return 'pending';
 }
 
 function renderSendReceipt(receipt) {
   const statusEl = $('receipt-status');
-  if (receipt.status === 'lunas') {
-    statusEl.textContent = '✓ Lunas — terkonfirmasi on-chain';
+  if (receipt.status === 'settled') {
+    statusEl.textContent = '✓ Settled — confirmed on-chain';
     statusEl.className = 'receipt-status ok';
-  } else if (receipt.status === 'gagal') {
-    statusEl.textContent = '✗ Gagal — transaksi ditolak jaringan';
+  } else if (receipt.status === 'failed') {
+    statusEl.textContent = '✗ Failed — transaction rejected by the network';
     statusEl.className = 'receipt-status bad';
   } else {
-    statusEl.textContent = 'Terkirim — menunggu konfirmasi on-chain';
+    statusEl.textContent = 'Sent — waiting for on-chain confirmation';
     statusEl.className = 'receipt-status warn';
   }
   $('rc-amount').textContent = `${receipt.amount} ${receipt.token}`;
@@ -946,7 +958,7 @@ function renderQuote() {
   show($('bill-quote'), !!q);
   if (!q) return;
   $('bill-crypto').textContent = `${q.cryptoAmount} ${q.token}`;
-  $('bill-rate').textContent = `Rate terkunci Rp${formatIdrDecimal(q.rate)}/${q.token} · ${formatCountdown(quoteRemainingMs(q.expiresAt, Date.now()))} lagi`;
+  $('bill-rate').textContent = `Rate locked Rp${formatIdrDecimal(q.rate)}/${q.token} · ${formatCountdown(quoteRemainingMs(q.expiresAt, Date.now()))} left`;
   $('bill-url').value = q.url;
   const qrEl = $('bill-qr');
   qrEl.innerHTML = '';
@@ -964,17 +976,17 @@ function startQuoteTimer() {
     if (isQuoteExpired(q.expiresAt, Date.now())) {
       // rate kedaluwarsa — quote ulang otomatis dari kurs terbaru
       stopQuoteTimer();
-      $('bill-status').textContent = 'Rate kedaluwarsa — memperbarui dari CoinGecko…';
+      $('bill-status').textContent = 'Rate expired — refreshing from CoinGecko…';
       const ok = await fetchRates();
       if (!ok) {
         clearQuote();
-        setError($('bill-error'), 'Rate kedaluwarsa dan gagal diperbarui dari CoinGecko — buat tagihan baru.');
+        setError($('bill-error'), 'Rate expired and could not be refreshed from CoinGecko — create a new bill.');
         return;
       }
       buildQuote(q.idr, q.token, q.note);
       return;
     }
-    $('bill-rate').textContent = `Rate terkunci Rp${formatIdrDecimal(q.rate)}/${q.token} · ${formatCountdown(quoteRemainingMs(q.expiresAt, Date.now()))} lagi`;
+    $('bill-rate').textContent = `Rate locked Rp${formatIdrDecimal(q.rate)}/${q.token} · ${formatCountdown(quoteRemainingMs(q.expiresAt, Date.now()))} left`;
   }, 1000);
 }
 
@@ -1001,24 +1013,24 @@ function buildQuote(idrAmount, token, note) {
 async function createBill() {
   setError($('bill-error'), null);
   if (!state.connected) {
-    setError($('bill-error'), 'Hubungkan wallet dulu — tagihan dibayar ke alamat wallet kamu.');
+    setError($('bill-error'), 'Connect your wallet first — bills are paid to your wallet address.');
     return;
   }
   const parsed = parseIdrAmount($('bill-idr').value);
   if (!parsed.ok) { setError($('bill-error'), parsed.error); return; }
   const token = $('bill-token').value;
   if (token === 'USDC' && !currentNetwork().usdcSupported) {
-    setError($('bill-error'), 'USDC tidak tersedia di Testnet — pilih SOL.');
+    setError($('bill-error'), 'USDC is not available on Testnet — choose SOL.');
     return;
   }
   const note = $('bill-note').value.trim();
   // kurs segar: pakai yang ada bila masih < 60 dtk, kalau tidak ambil baru
   if (!state.rates || Date.now() - state.rates.fetchedAt > PRICE_REFRESH_MS) {
-    $('bill-status').textContent = 'Mengambil kurs CoinGecko…';
+    $('bill-status').textContent = 'Fetching the CoinGecko rate…';
     const ok = await fetchRates();
     if (!ok) {
       $('bill-status').textContent = '';
-      setError($('bill-error'), 'Gagal mengambil kurs CoinGecko — periksa koneksi, lalu coba lagi.');
+      setError($('bill-error'), 'Failed to fetch the CoinGecko rate — check your connection, then try again.');
       return;
     }
   }
@@ -1049,7 +1061,7 @@ function payBill() {
   const bill = state.billToPay;
   if (!bill) return;
   if (bill.recipient === state.address) {
-    setError($('paylink-error'), 'Tagihan ini ditujukan ke alamat kamu sendiri.');
+    setError($('paylink-error'), 'This bill is addressed to your own address.');
     return;
   }
   $('send-token').value = bill.token;
@@ -1077,36 +1089,36 @@ function reviewSend() {
   show($('send-result'), false);
   const { token, to, amountStr } = sendFormValues();
   if (!web3()) {
-    setError($('send-error'), 'Pustaka Solana (web3.js) gagal dimuat — pengiriman tidak tersedia saat ini.');
+    setError($('send-error'), 'Solana library (web3.js) failed to load — sending is unavailable right now.');
     return;
   }
   if (token === 'USDC' && !currentNetwork().usdcSupported) {
-    setError($('send-error'), 'USDC tidak tersedia di Testnet — pilih SOL.');
+    setError($('send-error'), 'USDC is not available on Testnet — choose SOL.');
     return;
   }
-  if (!isValidAddress(to)) { setError($('send-error'), 'Alamat penerima tidak valid.'); return; }
-  if (to === state.address) { setError($('send-error'), 'Alamat penerima sama dengan alamat kamu.'); return; }
+  if (!isValidAddress(to)) { setError($('send-error'), 'Invalid recipient address.'); return; }
+  if (to === state.address) { setError($('send-error'), 'Recipient address is the same as your address.'); return; }
   const decimals = token === 'USDC' ? state.usdcDecimals : SOL_DECIMALS;
   const v = validateAmount(amountStr, decimals);
   if (!v.ok) { setError($('send-error'), v.error); return; }
   const amountUnits = toBaseUnits(v.normalized, decimals);
   if (token === 'SOL') {
-    if (state.solLamports === null) { setError($('send-error'), 'Saldo SOL tidak diketahui — muat ulang saldo dulu.'); return; }
+    if (state.solLamports === null) { setError($('send-error'), 'SOL balance unknown — reload your balance first.'); return; }
     if (!isSufficientBalance(state.solLamports, amountUnits, FEE_BUFFER_LAMPORTS)) {
-      setError($('send-error'), 'Saldo SOL tidak cukup (jumlah + perkiraan biaya jaringan).'); return;
+      setError($('send-error'), 'Insufficient SOL balance (amount + estimated network fee).'); return;
     }
   } else {
-    if (!state.usdcKnown || !state.usdcRaw) { setError($('send-error'), 'Saldo USDC tidak diketahui — muat ulang saldo dulu.'); return; }
-    if (BigInt(state.usdcRaw.amount) < amountUnits) { setError($('send-error'), 'Saldo USDC tidak cukup.'); return; }
+    if (!state.usdcKnown || !state.usdcRaw) { setError($('send-error'), 'USDC balance unknown — reload your balance first.'); return; }
+    if (BigInt(state.usdcRaw.amount) < amountUnits) { setError($('send-error'), 'Insufficient USDC balance.'); return; }
     if (state.solLamports === null || state.solLamports < FEE_BUFFER_LAMPORTS + ATA_RENT_LAMPORTS) {
-      setError($('send-error'), 'Saldo SOL tidak cukup untuk biaya jaringan (dan kemungkinan biaya pembuatan akun token penerima).'); return;
+      setError($('send-error'), 'Insufficient SOL balance for the network fee (and possible recipient token-account creation fee).'); return;
     }
   }
   state.sendDraft = { token, to, amountStr: v.normalized, amountUnits, decimals };
   $('cf-token').textContent = token === 'USDC' ? `USDC (${currentNetwork().id})` : 'SOL';
   $('cf-amount').textContent = token === 'USDC' ? `${v.normalized} USDC` : `${v.normalized} SOL`;
   $('cf-to').textContent = to;
-  $('cf-fee').textContent = token === 'USDC' ? '±0,00204 SOL (termasuk kemungkinan pembuatan akun token)' : '±0,000005 SOL';
+  $('cf-fee').textContent = token === 'USDC' ? '±0.00204 SOL (including possible token-account creation)' : '±0.000005 SOL';
   show($('send-confirm'), true);
   $('send-confirm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -1129,7 +1141,7 @@ async function confirmSend() {
   }
   const btn = $('btn-send-confirm');
   btn.disabled = true;
-  btn.textContent = 'Mengirim…';
+  btn.textContent = 'Sending…';
   setError($('send-error'), null);
   show($('send-result'), false);
   show($('send-receipt'), false);
@@ -1141,10 +1153,10 @@ async function confirmSend() {
   } catch (e) {
     // Deep link: halaman sedang berpindah ke aplikasi Phantom — bukan error.
     if (e && e.redirected) return;
-    setError($('send-error'), `Gagal mengirim: ${friendlyWalletError(e)}`);
+    setError($('send-error'), `Failed to send: ${friendlyWalletError(e)}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Konfirmasi & Kirim';
+    btn.textContent = 'Confirm & Send';
   }
 }
 
@@ -1160,8 +1172,8 @@ async function handleSentSignature(sig, draft) {
   show($('send-confirm-mainnet'), false);
   state.sendDraft = null;
   $('send-result-text').textContent = currentNetwork().isMainnet
-    ? `Terkirim! Signature: ${shortAddress(sig, 8, 8)} (MAINNET — UANG ASLI, tidak bisa dibatalkan)`
-    : `Terkirim! Signature: ${shortAddress(sig, 8, 8)} (TESTNET — bukan uang asli)`;
+    ? `Sent! Signature: ${shortAddress(sig, 8, 8)} (MAINNET — REAL MONEY, cannot be reversed)`
+    : `Sent! Signature: ${shortAddress(sig, 8, 8)} (TESTNET — not real money)`;
   const link = $('send-result-link');
   link.href = explorerTxUrl(sig, state.networkId);
   show($('send-result'), true);
@@ -1169,14 +1181,14 @@ async function handleSentSignature(sig, draft) {
   $('send-amount').value = '';
   // Struk: doSend sudah menunggu konfirmasi sampai ~30 dtk (jalur injected);
   // cek sekali lagi lalu poll sampai total ~60 dtk.
-  let status = 'menunggu';
+  let status = 'pending';
   try {
     const res = await rpc('getSignatureStatuses', [[sig]]);
     status = receiptStatusFromSignatureStatus(res && res.value ? res.value[0] : null);
   } catch {
-    status = 'menunggu';
+    status = 'pending';
   }
-  if (status === 'menunggu') status = await pollConfirmation(sig, 30_000);
+  if (status === 'pending') status = await pollConfirmation(sig, 30_000);
   const receipt = buildReceipt({
     signature: sig,
     amount: draft.amountStr,
@@ -1257,15 +1269,15 @@ async function buildSendTransaction(draft) {
  */
 function sendViaPhantomDeeplink(tx, draft) {
   const nacl = naclLib();
-  if (!nacl) throw new Error('Pustaka enkripsi (tweetnacl) gagal dimuat — periksa koneksi internet, lalu muat ulang halaman.');
+  if (!nacl) throw new Error('Encryption library (tweetnacl) failed to load — check your internet connection, then reload the page.');
   if (!state.phantomSession || !state.sharedSecret || !state.phantomPublicKey) {
-    throw new Error('Sesi Phantom tidak ditemukan — hubungkan wallet lagi.');
+    throw new Error('Phantom session not found — connect your wallet again.');
   }
   let serialized;
   try {
     serialized = tx.serialize({ requireAllSignatures: false });
   } catch (e) {
-    throw new Error(`Gagal membuat transaksi: ${e.message}`);
+    throw new Error(`Failed to build the transaction: ${e.message}`);
   }
   const payloadObj = buildPhantomSignPayload({
     session: state.phantomSession,
@@ -1280,7 +1292,7 @@ function sendViaPhantomDeeplink(tx, draft) {
     redirectLink: `${base}?phantom=sign`,
     payloadB58,
   });
-  showPhantomStatus('Membuka aplikasi Phantom… setujui dan tanda tangani transaksi di sana, lalu kamu kembali ke sini.');
+  showPhantomStatus('Opening the Phantom app… approve and sign the transaction there, then you will return here.');
   navigateToPhantom(url);
   const err = new Error('redirecting to Phantom');
   err.redirected = true;
@@ -1301,7 +1313,7 @@ async function doSend(draft) {
     await sleep(2000);
     const st = await connection.getSignatureStatuses([sig]);
     const info = st && st.value && st.value[0];
-    if (info && info.err) throw new Error('Transaksi ditolak jaringan.');
+    if (info && info.err) throw new Error('Transaction rejected by the network.');
     if (info && (info.confirmationStatus === 'confirmed' || info.confirmationStatus === 'finalized')) return sig;
   }
   return sig; // terkirim tapi belum terkonfirmasi saat dicek — tampilkan signature-nya
@@ -1402,7 +1414,7 @@ async function init() {
     if (!btn) return;
     const sig = btn.dataset.recheck;
     btn.disabled = true;
-    btn.textContent = 'Memeriksa…';
+    btn.textContent = 'Checking…';
     const status = await pollConfirmation(sig, 30_000);
     updateReceiptStatus(sig, status);
   });
@@ -1423,7 +1435,7 @@ async function init() {
   // (24 jam di localStorage — tetap berlaku sampai diputus atau kedaluwarsa),
   // supaya wallet tidak terputus hanya karena halaman dimuat ulang.
   if (!phantomReturn && restorePhantomSession()) {
-    $('wallet-hint').textContent = 'Terhubung ke Phantom lewat deep link. Transaksi ditandatangani di aplikasi Phantom.';
+    $('wallet-hint').textContent = 'Connected to Phantom via deep link. Transactions are signed in the Phantom app.';
   }
   // mode hanya-baca dari ?alamat= (diabaikan bila tadi ada kembalian Phantom)
   const params = new URLSearchParams(window.location.search);
@@ -1432,14 +1444,14 @@ async function init() {
     $('input-address').value = addr;
     enterAddress(addr, false);
   } else if (!phantomReturn && addr) {
-    setError($('wallet-error'), 'Parameter ?alamat= tidak valid.');
+    setError($('wallet-error'), 'The ?alamat= parameter is not valid.');
   }
   // Hint kartu Dompet: bila tidak ada wallet ter-inject, jelaskan bahwa
   // tombol connect akan membuka aplikasi Phantom (deep link).
   if (!state.connected) {
     const hint = $('wallet-hint');
     if (!detectProvider()) {
-      hint.innerHTML = 'Tidak ada wallet terdeteksi di browser ini. Di HP, ketuk "Hubungkan Wallet" — aplikasi Phantom akan terbuka untuk menyetujui koneksi. (Belum pasang Phantom? Unduh dulu di <a href="https://phantom.app" target="_blank" rel="noopener">phantom.app</a>.)';
+      hint.innerHTML = 'No wallet detected in this browser. On a phone, tap "Connect Wallet" — the Phantom app will open to approve the connection. (Don\'t have Phantom yet? Download it first at <a href="https://phantom.app" target="_blank" rel="noopener">phantom.app</a>.)';
     } else {
       hint.textContent = defaultWalletHint();
     }

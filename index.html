@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Konekta</title>
-<meta name="description" content="Demo pembayaran Solana: kirim dan terima SOL & USDC di Devnet, Testnet, atau Mainnet — QR Solana Pay, riwayat transaksi. Mainnet memakai uang asli.">
+<meta name="description" content="Solana payment demo: send and receive SOL & USDC on Devnet, Testnet, or Mainnet — Solana Pay QR, transaction history. Mainnet uses real money.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#101c2e">
 <meta name="color-scheme" content="light">
@@ -25,65 +25,65 @@
     <div class="logo" aria-hidden="true">K</div>
     <div>
       <h1>Konekta</h1>
-      <p class="subtitle">Kirim &amp; terima SOL dan USDC</p>
+      <p class="subtitle">Send &amp; receive SOL and USDC</p>
     </div>
   </div>
   <div class="network-box">
-    <div class="network-filter" role="group" aria-label="Pilih jaringan">
+    <div class="network-filter" role="group" aria-label="Choose network">
       <button class="net-btn active" data-network="devnet" type="button">Devnet</button>
       <button class="net-btn" data-network="testnet" type="button">Testnet</button>
       <button class="net-btn" data-network="mainnet" type="button">Mainnet</button>
     </div>
-    <span class="network-pill pill-devnet" id="network-pill">DEVNET · BUKAN UANG ASLI</span>
+    <span class="network-pill pill-devnet" id="network-pill">DEVNET · NOT REAL MONEY</span>
   </div>
 </header>
 
 <main>
   <section class="card warn" id="warn-box">
-    <strong id="warn-title">⚠ Hanya jaringan devnet (testnet).</strong>
-    <span id="warn-text"> Semua saldo dan transaksi di sini <b>bukan uang asli</b> dan tidak ada nilainya.
-    Aplikasi ini <b>tidak pernah</b> meminta seed phrase atau private key — jangan pernah
-    memasukkannya di mana pun.</span>
+    <strong id="warn-title">⚠ Devnet only (test network).</strong>
+    <span id="warn-text"> All balances and transactions here are <b>not real money</b> and have no value.
+    This app <b>never</b> asks for a seed phrase or private key — never
+    enter them anywhere.</span>
   </section>
 
   <section class="card" id="wallet-card">
-    <h2><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Dompet</h2>
-    <div id="wallet-status" class="muted">Belum terhubung.</div>
+    <h2><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Wallet</h2>
+    <div id="wallet-status" class="muted">Not connected.</div>
     <div class="row">
-      <button id="btn-connect" class="btn primary" type="button">Hubungkan Wallet</button>
-      <button id="btn-disconnect" class="btn" type="button" hidden>Putuskan</button>
-      <button id="btn-install" class="btn" type="button" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Install Aplikasi</button>
+      <button id="btn-connect" class="btn primary" type="button">Connect Wallet</button>
+      <button id="btn-disconnect" class="btn" type="button" hidden>Disconnect</button>
+      <button id="btn-install" class="btn" type="button" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Install App</button>
     </div>
-    <p class="hint" id="wallet-hint">Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.</p>
+    <p class="hint" id="wallet-hint">Supports Phantom and Solflare in the browser. Transactions are signed in your own wallet.</p>
     <p class="hint" id="phantom-status" hidden></p>
-    <div class="divider"><span>atau lihat alamat (hanya baca)</span></div>
+    <div class="divider"><span>or view an address (read-only)</span></div>
     <label class="field">
-      <span>Alamat Solana</span>
+      <span>Solana Address</span>
       <input id="input-address" type="text" inputmode="text" autocomplete="off" spellcheck="false"
-        placeholder="Tempel alamat dompet (44 karakter base58)">
+        placeholder="Paste a wallet address (44 base58 characters)">
     </label>
     <div class="row">
-      <button id="btn-view" class="btn" type="button">Lihat Saldo &amp; Riwayat</button>
+      <button id="btn-view" class="btn" type="button">View Balance &amp; History</button>
     </div>
-    <p class="hint">Mode hanya-baca: bisa melihat saldo, QR terima, dan riwayat — tapi tidak bisa mengirim.</p>
+    <p class="hint">Read-only mode: you can view your balance, receive QR, and history — but you cannot send.</p>
     <p class="error" id="wallet-error" hidden></p>
   </section>
 
   <nav class="tabs" role="tablist" aria-label="Menu">
     <span class="tab-slider" aria-hidden="true"></span>
-    <button class="tab active" data-tab="saldo" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Saldo</button>
-    <button class="tab" data-tab="kirim" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>Kirim</button>
-    <button class="tab" data-tab="terima" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M21 14v.01M14 21v.01M21 21v.01"/></svg>Terima</button>
+    <button class="tab active" data-tab="saldo" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Balance</button>
+    <button class="tab" data-tab="kirim" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>Send</button>
+    <button class="tab" data-tab="terima" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M21 14v.01M14 21v.01M21 21v.01"/></svg>Receive</button>
     <button class="tab" data-tab="merchant" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>Merchant</button>
-    <button class="tab" data-tab="riwayat" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Riwayat</button>
+    <button class="tab" data-tab="riwayat" role="tab" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>History</button>
   </nav>
 
   <section class="card tabpane active" id="tab-saldo">
     <div class="row between">
-      <h2>Saldo</h2>
-      <button id="btn-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Muat ulang</button>
+      <h2>Balance</h2>
+      <button id="btn-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Reload</button>
     </div>
-    <div id="balance-empty" class="muted">Hubungkan wallet atau masukkan alamat untuk melihat saldo.</div>
+    <div id="balance-empty" class="muted">Connect your wallet or enter an address to view your balance.</div>
     <div id="balance-list" class="balance-hero" hidden>
       <div class="balance-row">
         <div>
@@ -99,17 +99,17 @@
         </div>
         <div class="token-amount" id="bal-usdc">—</div>
       </div>
-      <p class="hint">Alamat: <a id="addr-link" class="mono" href="#" target="_blank" rel="noopener">—</a></p>
+      <p class="hint">Address: <a id="addr-link" class="mono" href="#" target="_blank" rel="noopener">—</a></p>
     </div>
     <div class="price-box">
       <div class="row between" style="margin-top:0">
         <div>
-          <div class="token-name"><span class="live-dot" aria-hidden="true"></span>Harga SOL</div>
-          <div class="token-sub">Data by CoinGecko · diperbarui otomatis tiap 60 dtk</div>
+          <div class="token-name"><span class="live-dot" aria-hidden="true"></span>SOL Price</div>
+          <div class="token-sub">Data by CoinGecko · auto-refreshes every 60s</div>
         </div>
-        <button id="btn-price-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Harga</button>
+        <button id="btn-price-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Price</button>
       </div>
-      <div class="price-values" id="price-values">Memuat harga…</div>
+      <div class="price-values" id="price-values">Loading price…</div>
       <p class="hint" id="price-updated"></p>
       <p class="error" id="price-error" hidden></p>
     </div>
@@ -118,37 +118,37 @@
   </section>
 
   <section class="card tabpane" id="tab-kirim">
-    <h2>Kirim</h2>
+    <h2>Send</h2>
     <div id="send-needs-wallet" class="muted">
-      Hubungkan wallet dulu untuk mengirim. Mode hanya-baca tidak bisa mengirim.
+      Connect your wallet to send. Read-only mode cannot send.
     </div>
     <div id="send-form" hidden>
-      <p class="hint" id="send-lib-note" hidden>Pustaka Solana (web3.js) gagal dimuat — pengiriman tidak tersedia. Saldo &amp; riwayat tetap jalan.</p>
+      <p class="hint" id="send-lib-note" hidden>Solana library (web3.js) failed to load — sending is unavailable. Balance &amp; history still work.</p>
 
-      <div class="divider"><span>bayar dari link tagihan</span></div>
+      <div class="divider"><span>pay from a bill link</span></div>
       <label class="field">
-        <span>Link tagihan (solana:…)</span>
+        <span>Bill link (solana:…)</span>
         <input id="bill-link" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-          placeholder="Tempel URL Solana Pay dari penjual">
+          placeholder="Paste the seller's Solana Pay URL">
       </label>
       <div class="row">
-        <button id="btn-bill-parse" class="btn" type="button">Lihat Tagihan</button>
+        <button id="btn-bill-parse" class="btn" type="button">View Bill</button>
       </div>
       <p class="error" id="paylink-error" hidden></p>
       <div id="bill-details" class="confirm" hidden>
-        <h3>Detail tagihan</h3>
+        <h3>Bill details</h3>
         <dl>
-          <div><dt>Jumlah</dt><dd id="bd-amount">—</dd></div>
-          <div><dt>Ke</dt><dd class="mono" id="bd-to">—</dd></div>
+          <div><dt>Amount</dt><dd id="bd-amount">—</dd></div>
+          <div><dt>To</dt><dd class="mono" id="bd-to">—</dd></div>
           <div><dt>Label</dt><dd id="bd-label">—</dd></div>
-          <div><dt>Pesan</dt><dd id="bd-message">—</dd></div>
+          <div><dt>Message</dt><dd id="bd-message">—</dd></div>
         </dl>
         <div class="row">
-          <button id="btn-bill-pay" class="btn primary" type="button">Bayar Tagihan Ini</button>
+          <button id="btn-bill-pay" class="btn primary" type="button">Pay This Bill</button>
         </div>
       </div>
 
-      <div class="divider"><span>atau kirim manual</span></div>
+      <div class="divider"><span>or send manually</span></div>
       <label class="field">
         <span>Token</span>
         <select id="send-token">
@@ -157,129 +157,129 @@
         </select>
       </label>
       <label class="field">
-        <span>Alamat penerima</span>
+        <span>Recipient address</span>
         <input id="send-to" type="text" inputmode="text" autocomplete="off" spellcheck="false"
-          placeholder="Alamat Solana penerima">
+          placeholder="Recipient Solana address">
       </label>
       <label class="field">
-        <span>Jumlah <span class="muted" id="send-balance-hint"></span></span>
+        <span>Amount <span class="muted" id="send-balance-hint"></span></span>
         <input id="send-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00">
       </label>
-      <p class="hint">Perkiraan biaya jaringan ±0,000005 SOL. Untuk USDC, penerima yang belum punya
-        akun token dikenakan biaya pembuatan akun ±0,002 SOL (dibayar pengirim).</p>
+      <p class="hint">Estimated network fee ±0.000005 SOL. For USDC, a recipient without a
+        token account is charged an account-creation fee of ±0.002 SOL (paid by the sender).</p>
       <p class="error" id="send-error" hidden></p>
-      <button id="btn-send-review" class="btn primary block" type="button">Tinjau Pengiriman</button>
+      <button id="btn-send-review" class="btn primary block" type="button">Review Send</button>
 
       <div id="send-confirm" class="confirm" hidden>
-        <h3>Konfirmasi pengiriman</h3>
+        <h3>Confirm Send</h3>
         <dl>
           <div><dt>Token</dt><dd id="cf-token">—</dd></div>
-          <div><dt>Jumlah</dt><dd id="cf-amount">—</dd></div>
-          <div><dt>Ke</dt><dd class="mono" id="cf-to">—</dd></div>
-          <div><dt>Perkiraan biaya</dt><dd id="cf-fee">—</dd></div>
+          <div><dt>Amount</dt><dd id="cf-amount">—</dd></div>
+          <div><dt>To</dt><dd class="mono" id="cf-to">—</dd></div>
+          <div><dt>Estimated fee</dt><dd id="cf-fee">—</dd></div>
         </dl>
-        <p class="warn-inline" id="cf-warn">TESTNET — bukan uang asli. Transaksi ditandatangani di wallet kamu.</p>
+        <p class="warn-inline" id="cf-warn">TESTNET — not real money. The transaction is signed in your wallet.</p>
         <div class="row">
-          <button id="btn-send-confirm" class="btn primary" type="button">Konfirmasi &amp; Kirim</button>
-          <button id="btn-send-cancel" class="btn" type="button">Batal</button>
+          <button id="btn-send-confirm" class="btn primary" type="button">Confirm &amp; Send</button>
+          <button id="btn-send-cancel" class="btn" type="button">Cancel</button>
         </div>
       </div>
 
       <div id="send-confirm-mainnet" class="confirm danger" hidden>
-        <h3>⚠ Konfirmasi terakhir — MAINNET (uang asli)</h3>
+        <h3>⚠ Final confirmation — MAINNET (real money)</h3>
         <dl>
           <div><dt>Token</dt><dd id="mcf-token">—</dd></div>
-          <div><dt>Jumlah</dt><dd id="mcf-amount">—</dd></div>
-          <div><dt>Ke</dt><dd class="mono" id="mcf-to">—</dd></div>
+          <div><dt>Amount</dt><dd id="mcf-amount">—</dd></div>
+          <div><dt>To</dt><dd class="mono" id="mcf-to">—</dd></div>
         </dl>
-        <p class="warn-inline danger">Transaksi ini memakai <b>UANG ASLI</b> dan <b>tidak bisa dibatalkan</b>.
-          Pastikan jumlah dan alamat penerima sudah benar sebelum mengirim.</p>
+        <p class="warn-inline danger">This transaction uses <b>REAL MONEY</b> and <b>cannot be reversed</b>.
+          Make sure the amount and recipient address are correct before sending.</p>
         <div class="row">
-          <button id="btn-send-confirm-mainnet" class="btn danger" type="button">Ya, Kirim dengan Uang Asli</button>
-          <button id="btn-send-cancel-mainnet" class="btn" type="button">Batal</button>
+          <button id="btn-send-confirm-mainnet" class="btn danger" type="button">Yes, Send with Real Money</button>
+          <button id="btn-send-cancel-mainnet" class="btn" type="button">Cancel</button>
         </div>
       </div>
 
       <div id="send-result" class="result" hidden>
         <p id="send-result-text"></p>
-        <p><a id="send-result-link" href="#" target="_blank" rel="noopener">Lihat di Solana Explorer (devnet) ↗</a></p>
+        <p><a id="send-result-link" href="#" target="_blank" rel="noopener">View on Solana Explorer (devnet) ↗</a></p>
       </div>
 
       <div id="send-receipt" class="receipt" hidden>
-        <h3>Struk Pembayaran</h3>
+        <h3>Payment Receipt</h3>
         <p id="receipt-status" class="receipt-status"></p>
         <dl>
-          <div><dt>Jumlah</dt><dd id="rc-amount">—</dd></div>
-          <div><dt>Ke</dt><dd class="mono" id="rc-to">—</dd></div>
-          <div><dt>Catatan</dt><dd id="rc-note">—</dd></div>
-          <div><dt>Waktu</dt><dd id="rc-time">—</dd></div>
+          <div><dt>Amount</dt><dd id="rc-amount">—</dd></div>
+          <div><dt>To</dt><dd class="mono" id="rc-to">—</dd></div>
+          <div><dt>Note</dt><dd id="rc-note">—</dd></div>
+          <div><dt>Time</dt><dd id="rc-time">—</dd></div>
           <div><dt>Signature</dt><dd class="mono" id="rc-sig">—</dd></div>
         </dl>
-        <p><a id="rc-link" href="#" target="_blank" rel="noopener">Lihat di Solana Explorer (devnet) ↗</a></p>
-        <p class="hint">Struk tersimpan di perangkat ini — lihat juga di tab Riwayat.</p>
+        <p><a id="rc-link" href="#" target="_blank" rel="noopener">View on Solana Explorer (devnet) ↗</a></p>
+        <p class="hint">Receipt saved on this device — also see the History tab.</p>
       </div>
     </div>
   </section>
 
   <section class="card tabpane" id="tab-merchant">
     <h2>Merchant Mode</h2>
-    <p class="hint">Buat tagihan dalam Rupiah — pembeli membayar dengan SOL atau USDC lewat QR
-      Solana Pay. Kurs diambil live dari CoinGecko dan dikunci selama 60 detik.</p>
+    <p class="hint">Create a bill in Rupiah — the buyer pays with SOL or USDC via Solana Pay QR
+      Solana Pay. The rate is fetched live from CoinGecko and locked for 60 seconds.</p>
     <div id="merchant-needs-wallet" class="muted">
-      Hubungkan wallet dulu — tagihan dibayar ke alamat wallet kamu.
+      Connect your wallet first — bills are paid to your wallet address.
     </div>
     <div id="merchant-form" hidden>
       <label class="field">
-        <span>Jumlah tagihan (Rp)</span>
-        <input id="bill-idr" type="text" inputmode="numeric" autocomplete="off" placeholder="cth: 200000">
+        <span>Bill amount (Rp)</span>
+        <input id="bill-idr" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 200000">
       </label>
       <label class="field">
-        <span>Dibayar dengan</span>
+        <span>Paid with</span>
         <select id="bill-token">
           <option value="USDC">USDC (devnet)</option>
           <option value="SOL">SOL</option>
         </select>
       </label>
       <label class="field">
-        <span>Catatan (opsional)</span>
-        <input id="bill-note" type="text" autocomplete="off" placeholder="cth: Kopi susu 2 gelas">
+        <span>Note (optional)</span>
+        <input id="bill-note" type="text" autocomplete="off" placeholder="e.g. 2 iced coffees">
       </label>
       <p class="error" id="bill-error" hidden></p>
-      <button id="btn-bill-create" class="btn primary block" type="button">Buat Tagihan &amp; Kunci Rate</button>
+      <button id="btn-bill-create" class="btn primary block" type="button">Create Bill &amp; Lock Rate</button>
       <p class="hint" id="bill-status"></p>
       <div id="bill-quote" hidden>
         <div class="quote-box">
           <div class="quote-amount" id="bill-crypto">—</div>
           <div class="quote-rate" id="bill-rate">—</div>
-          <p class="hint">Tagihan berlaku selama rate terkunci. Setelah 60 detik, rate diperbarui otomatis dari CoinGecko.</p>
+          <p class="hint">The bill is valid while the rate is locked. After 60 seconds, the rate refreshes automatically from CoinGecko.</p>
         </div>
         <div id="bill-qr-wrap">
-          <div id="bill-qr" aria-label="Kode QR tagihan Solana Pay"></div>
+          <div id="bill-qr" aria-label="Solana Pay bill QR code"></div>
         </div>
         <label class="field">
-          <span>URL Solana Pay</span>
+          <span>Solana Pay URL</span>
           <input id="bill-url" type="text" readonly autocomplete="off">
         </label>
         <div class="row">
-          <button id="btn-copy-bill-url" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1-2-2h9a2 2 0 0 1 2 2v1"/></svg>Salin link</button>
-          <button id="btn-bill-requote" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Perbarui rate</button>
+          <button id="btn-copy-bill-url" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1-2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy link</button>
+          <button id="btn-bill-requote" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Refresh rate</button>
         </div>
-        <p class="hint" id="bill-network-note">Data by CoinGecko · Tagihan dibayar ke alamat wallet kamu (devnet, bukan uang asli).</p>
+        <p class="hint" id="bill-network-note">Data by CoinGecko · Bills are paid to your wallet address (devnet, not real money).</p>
       </div>
     </div>
   </section>
 
   <section class="card tabpane" id="tab-terima">
-    <h2>Terima</h2>
-    <div id="receive-empty" class="muted">Hubungkan wallet atau masukkan alamat untuk menampilkan QR terima.</div>
+    <h2>Receive</h2>
+    <div id="receive-empty" class="muted">Connect your wallet or enter an address to show your receive QR.</div>
     <div id="receive-body" hidden>
-      <p>Alamat kamu:</p>
+      <p>Your address:</p>
       <p class="mono address-box" id="recv-address">—</p>
-      <button id="btn-copy-address" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Salin alamat</button>
+      <button id="btn-copy-address" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy address</button>
       <div class="field-row">
         <label class="field">
-          <span>Jumlah (opsional)</span>
-          <input id="recv-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Kosongkan = pembayar isi sendiri">
+          <span>Amount (optional)</span>
+          <input id="recv-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Leave empty = the payer fills it in">
         </label>
         <label class="field">
           <span>Token</span>
@@ -290,44 +290,44 @@
         </label>
       </div>
       <label class="field">
-        <span>Label (nama toko / kamu)</span>
+        <span>Label (store / your name)</span>
         <input id="recv-label" type="text" autocomplete="off" value="Konekta">
       </label>
       <label class="field">
-        <span>Pesan (opsional)</span>
-        <input id="recv-message" type="text" autocomplete="off" placeholder="cth: Pembayaran kopi">
+        <span>Message (optional)</span>
+        <input id="recv-message" type="text" autocomplete="off" placeholder="e.g. Coffee payment">
       </label>
       <div id="qr-wrap">
-        <div id="qr" aria-label="Kode QR Solana Pay"></div>
-        <p class="hint" id="qr-note" hidden>Pustaka QR gagal dimuat — salin URL di bawah ini.</p>
+        <div id="qr" aria-label="Solana Pay QR code"></div>
+        <p class="hint" id="qr-note" hidden>QR library failed to load — copy the URL below.</p>
       </div>
       <label class="field">
-        <span>URL Solana Pay</span>
+        <span>Solana Pay URL</span>
         <input id="recv-url" type="text" readonly autocomplete="off">
       </label>
-      <button id="btn-copy-url" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Salin URL</button>
+      <button id="btn-copy-url" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy URL</button>
       <p class="error" id="recv-error" hidden></p>
     </div>
   </section>
 
   <section class="card tabpane" id="tab-riwayat">
     <div class="row between">
-      <h2>Riwayat Transaksi</h2>
-      <button id="btn-history-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Muat ulang</button>
+      <h2>Transaction History</h2>
+      <button id="btn-history-refresh" class="btn small" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Reload</button>
     </div>
-    <h3 class="subhead">Struk Pembayaran</h3>
-    <div id="receipt-empty" class="muted">Belum ada struk — struk muncul di sini setelah kamu mengirim pembayaran.</div>
+    <h3 class="subhead">Payment Receipt</h3>
+    <div id="receipt-empty" class="muted">No receipts yet — receipts appear here after you send a payment.</div>
     <ul id="receipt-list" class="history" hidden></ul>
-    <div class="divider"><span>riwayat on-chain</span></div>
-    <div id="history-empty" class="muted">Hubungkan wallet atau masukkan alamat untuk melihat riwayat.</div>
+    <div class="divider"><span>on-chain history</span></div>
+    <div id="history-empty" class="muted">Connect your wallet or enter an address to view history.</div>
     <ul id="history-list" class="history" hidden></ul>
     <p class="error" id="history-error" hidden></p>
   </section>
 
   <footer>
-    <p id="footer-network">Jaringan: Solana Devnet · RPC publik <span class="mono">api.devnet.solana.com</span></p>
-    <p id="footer-usdc">USDC devnet (Circle): <span class="mono">4zMMC9…JgZJDncDU</span> · 6 desimal</p>
-    <p>Demo ini tidak menyimpan private key, seed phrase, atau kata sandi apa pun.</p>
+    <p id="footer-network">Network: Solana Devnet · Public RPC <span class="mono">api.devnet.solana.com</span></p>
+    <p id="footer-usdc">USDC devnet (Circle): <span class="mono">4zMMC9…JgZJDncDU</span> · 6 decimals</p>
+    <p>This demo does not store any private key, seed phrase, or password.</p>
   </footer>
 </main>
 

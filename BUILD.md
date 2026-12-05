@@ -383,3 +383,55 @@ Maka **Testnet di aplikasi ini SOL-only**: `usdcMint: null`, `usdcSupported: fal
 - **Kirim Mainnet belum pernah diuji dengan dana sungguhan** — panel konfirmasi ekstra hanya di-render (mock), tidak pernah dikirim. Pengiriman Mainnet pertama harus dilakukan sendiri oleh pengguna, dengan jumlah kecil dulu. Sama seperti sebelumnya: kirim devnet/testnet dengan wallet sungguhan + round-trip Phantom di HP juga masih belum teruji end-to-end.
 - Cosmetic kecil: teks footer "RPC publik api.mainnet-beta.solana.com" membungkus di tengah kata pada layar 390px (mono span panjang). Tidak diperbaiki — hanya footer.
 - Seed shot 6 kini toleran terhadap transaksi berversi (v1) — bila 25 transaksi terakhir alamat demo semuanya gagal diambil, shot 6 tetap bisa gagal; saat ini lolos.
+
+---
+
+## English UI (6 Dec 2026, ~01:50 WIB)
+
+Full replacement of the UI language from Indonesian to English — **not** a language toggle. No id, class, logic, or behavior changed (strings only); devnet stays the default; all Mainnet safeguards unchanged.
+
+### What changed
+
+- **Files**: `index.html`, `app.js`, `lib/pay.js`, `lib/phantom.js`, `manifest.webmanifest` (description), `sw.js` (`CACHE_VERSION` bumped `konekta-v5` → `konekta-v6`), `test/pay.test.js`, `scripts/screenshot.mjs`, `scripts/phantom-check.mjs`, `README.md` (rewritten in English), `BUILD.md` (this section). `styles.css` and `scripts/pwa-check.mjs` needed no changes.
+- **Tabs**: Balance / Send / Receive / Merchant / History. Pills: "DEVNET · NOT REAL MONEY", "TESTNET · NOT REAL MONEY", "MAINNET · REAL MONEY".
+- **Wallet**: "Connect Wallet", "Disconnect", "Not connected.", "View Balance & History", "Install App", deep-link hints and session errors in English.
+- **Balance**: "SOL Price", "Loading price…", "price unavailable", "Updated … · Data by CoinGecko".
+- **Send / Receive / Merchant / History**: all labels, placeholders, validation errors, confirmation panels, bill details, and receipts in English. Receipt statuses: Settled / Pending / Failed. History kinds: Send / Receive / Transaction.
+- **Mainnet safety copy** (wording kept strong and unmistakable): warning box "⚠ MAINNET — REAL MONEY. All transactions on this network use real money and cannot be reversed…", extra panel "⚠ Final confirmation — MAINNET (real money)", "This transaction uses REAL MONEY and cannot be reversed…", button "Yes, Send with Real Money".
+- **Numbers kept as-is**: IDR/Rp amounts still use Indonesian formatting (`Rp18.377,85`, `200.000`); USD prices and dates now use `en-US` (`$54.97`, `Dec 5, 06:47 PM`); SOL fee amounts now use a dot decimal separator (`±0.000005 SOL`).
+- **Internal enums translated** (behavior identical, values now English): receipt statuses `settled`/`pending`/`failed` (was `lunas`/`menunggu`/`gagal`), tx summary `success`/`failed` + `send`/`receive`/`other` (was `berhasil`/`gagal` + `kirim`/`terima`/`lainnya`), countdown `59s` (was `59 dtk`). `loadReceipts()` migrates receipts stored with the old Indonesian statuses to the new values (and persists the migration) so existing users' receipts keep rendering.
+- **Deliberately unchanged**: the `?alamat=` URL parameter name, `data-tab`/`data-network` ids, the "Konekta" name, network names (Devnet/Testnet/Mainnet), and code comments (still mostly Indonesian — developer-facing only).
+
+### Test
+
+```
+# tests 118, pass 118, fail 0
+```
+
+Two test bugs found and fixed while updating assertions: (1) the blanket `'kirim'` → `'send'` replacement had also hit the tab-id array in the `:has` test — reverted to `['saldo', 'kirim', 'terima', 'merchant', 'riwayat']` (ids, not UI strings); (2) `/Amount/` → `/amount/` (the message is "Invalid amount: …", lowercase).
+
+### Playwright verification
+
+- `scripts/screenshot.mjs`: **9/9, 0 page errors** (23–59 respons 429 dari RPC / CoinGecko, di-retry dan pulih). All 9 screenshots re-taken with the English UI and read directly:
+  - `1-home.png` — "Send & receive SOL and USDC", pill "DEVNET · NOT REAL MONEY", warning "Devnet only (test network)…", "Connect Wallet" / "Disconnect", "View Balance & History", tabs Balance/Send/Receive/Merchant/History.
+  - `2-kirim.png` — "Paste the seller's Solana Pay URL", "View Bill", "or send manually", "Recipient address", "Amount (balance … SOL)", "Review Send", "Confirm Send", "TESTNET — not real money…", "Confirm & Send" / "Cancel".
+  - `3-terima.png` — "Copy address", "Amount (optional)", "Label (store / your name)", "Message (optional)", "Solana Pay URL", "Copy URL".
+  - `4-riwayat.png` — "Transaction History", "Reload", "Payment Receipt", "No receipts yet — receipts appear here after you send a payment.", "Send Success", "Transaction Success".
+  - `5-merchant.png` — "Paid with", "Note (optional)", "Create Bill & Lock Rate", "Rate locked Rp18.377,85/USDC · 60s left", "Copy link", "Refresh rate".
+  - `6-struk.png` — "Receipt Settled", "To: …" (recipient line), "on-chain history", "No transactions for this address on devnet."
+  - `7-testnet.png` — pill "TESTNET · NOT REAL MONEY", "Testnet only (test network)…", "Not connected."
+  - `8-mainnet.png` — pill "MAINNET · REAL MONEY", red warning box "⚠ MAINNET — REAL MONEY. All transactions on this network use real money and cannot be reversed…"
+  - `9-mainnet-confirm.png` — "⚠ Final confirmation — MAINNET (real money)", "This transaction uses REAL MONEY and cannot be reversed…", red button "Yes, Send with Real Money" (fits on one line) + "Cancel".
+  - **No clipping/overflow at 390px** on any button, pill, or countdown line. Two cosmetic notes: the address input placeholder ("Paste a wallet address (44 base58 characters)") truncates mid-word in the narrow field (normal placeholder clipping, layout unaffected); the footer RPC text still wraps mid-word at 390px (pre-existing, see below).
+- `scripts/pwa-check.mjs`: pass (manifest ok, service worker `konekta-v6` activated, 0 page errors; `beforeinstallprompt` still does not fire in headless — normal). `7-pwa.png` re-taken.
+- `scripts/phantom-check.mjs`: **7/7 cases pass, 0 page errors** — including case 7 (cluster follows the active network) and case 6 (tab discarded). `8-phantom-connect.png` re-taken and read: "Opening Phantom…" button + "Opening the Phantom app… approve the connection there, then you will return here." `9-phantom-connected.png` / `10-phantom-sign.png` re-taken.
+
+### Environment note (screenshot script only, not the app)
+
+`mainnetRpc` in `scripts/screenshot.mjs` now falls back to `curl` when the Playwright request route fails: the route resets (`ECONNRESET`) while reading large chunked bodies — `getBlock` (~1.1 MB) failed 6/6 retries twice, while the same endpoint answers `curl` fine (verified: full block, 225 txs, 1.3 s). The fallback uses the same endpoint and the same real data; only the transport differs. Small calls (`getSlot`) still go through Playwright first.
+
+### Security
+
+- Secret sweep: clean — no API key, private key, or seed phrase in the project.
+- **No real transaction was sent** during this work (wallet mock only; the red "Yes, Send with Real Money" button was never pressed).
+- No push to GitHub / deploy — parent publishes. Text files to push: `index.html`, `app.js`, `lib/pay.js`, `lib/phantom.js`, `manifest.webmanifest`, `sw.js`, `test/pay.test.js`, `scripts/screenshot.mjs`, `scripts/phantom-check.mjs`, `README.md`, `BUILD.md`. Binary files (upload separately via browser): all 13 screenshots in `docs/screenshots/` (re-taken: 1-home, 2-kirim, 3-terima, 4-riwayat, 5-merchant, 6-struk, 7-testnet, 8-mainnet, 9-mainnet-confirm, 7-pwa, 8-phantom-connect, 9-phantom-connected, 10-phantom-sign). `node_modules/` must NOT be pushed.

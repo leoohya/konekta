@@ -1,161 +1,161 @@
 # Konekta
 
-Demo pembayaran Solana — kirim & terima **SOL dan USDC** dengan QR Solana Pay, riwayat transaksi, dan **Merchant Mode** (tagihan Rupiah dengan kurs CoinGecko live yang dikunci 60 detik). Aplikasi web statis (tanpa backend), mobile-first, berbahasa Indonesia. Mendukung tiga jaringan Solana: **Devnet, Testnet, dan Mainnet** — dipilih lewat filter di header (default selalu Devnet).
+Solana payment demo — send & receive **SOL and USDC** with Solana Pay QR, transaction history, and **Merchant Mode** (Rupiah bills at a live CoinGecko rate locked for 60 seconds). A static web app (no backend), mobile-first, in English. It supports three Solana networks: **Devnet, Testnet, and Mainnet** — picked with the filter in the header (default is always Devnet).
 
-> ⚠️ **MAINNET = UANG ASLI.** Di **Devnet/Testnet** semua saldo dan transaksi tidak ada nilainya. Di **Mainnet** transaksi memakai dana sungguhan dan **tidak bisa dibatalkan** — sebelum kirim apa pun di Mainnet, aplikasi meminta konfirmasi ekstra (jumlah, token, penerima) yang harus disetujui secara eksplisit. Aplikasi ini **tidak pernah meminta seed phrase atau private key** — jangan pernah memasukkannya di mana pun.
+> ⚠️ **MAINNET = REAL MONEY.** On **Devnet/Testnet** all balances and transactions are worthless. On **Mainnet** transactions use real funds and **cannot be reversed** — before sending anything on Mainnet, the app asks for an extra confirmation (amount, token, recipient) that must be explicitly approved. This app **never asks for a seed phrase or private key** — never enter them anywhere.
 
-## Cara menjalankan (lokal)
+## Running it (local)
 
-Aplikasi ini memakai ES module, jadi harus disajikan lewat HTTP (tidak bisa dibuka langsung sebagai `file://`):
+The app uses ES modules, so it must be served over HTTP (it cannot be opened directly as `file://`):
 
 ```bash
 cd konekta
 python3 -m http.server 8000
-# buka http://localhost:8000 di browser
+# open http://localhost:8000 in the browser
 ```
 
-Butuh koneksi internet: pustaka web3.js dan QRCode.js dimuat dari CDN, data diambil dari RPC publik jaringan aktif (`https://api.devnet.solana.com`, `https://api.testnet.solana.com`, atau `https://api.mainnet-beta.solana.com`), dan kurs diambil dari endpoint publik CoinGecko (`https://api.coingecko.com/api/v3/simple/price` — **tanpa API key**).
+It needs an internet connection: the web3.js and QRCode.js libraries load from a CDN, data comes from the active network's public RPC (`https://api.devnet.solana.com`, `https://api.testnet.solana.com`, or `https://api.mainnet-beta.solana.com`), and rates come from CoinGecko's public endpoint (`https://api.coingecko.com/api/v3/simple/price` — **no API key**).
 
-## Filter jaringan (Devnet / Testnet / Mainnet)
+## Network filter (Devnet / Testnet / Mainnet)
 
-Header aplikasi punya filter tiga jaringan (segmented control) + pill status jaringan aktif:
+The app header has a three-network filter (segmented control) + a status pill for the active network:
 
-| Jaringan | Pill | Arti |
+| Network | Pill | Meaning |
 |---|---|---|
-| **Devnet** (default) | hijau "DEVNET · BUKAN UANG ASLI" | Token gratis dari faucet, tidak ada nilainya |
-| **Testnet** | kuning "TESTNET · BUKAN UANG ASLI" | Token gratis dari faucet, tidak ada nilainya; **SOL saja** (lihat bawah) |
-| **Mainnet** | merah "MAINNET · UANG ASLI" | **Dana sungguhan, tidak bisa dibatalkan** |
+| **Devnet** (default) | green "DEVNET · NOT REAL MONEY" | Free tokens from the faucet, worthless |
+| **Testnet** | amber "TESTNET · NOT REAL MONEY" | Free tokens from the faucet, worthless; **SOL only** (see below) |
+| **Mainnet** | red "MAINNET · REAL MONEY" | **Real funds, cannot be reversed** |
 
-Aturan yang berlaku di semua jaringan:
+Rules that apply on every network:
 
-- **Default selalu Devnet** — tidak pernah Mainnet, bahkan bila terakhir memakai Mainnet lalu menutup tab (pilihan tersimpan di localStorage, tapi nilai yang tidak dikenal kembali ke Devnet).
-- **Ganti jaringan = putus wallet.** Sesi Phantom terikat pada cluster jaringan lama, dan saldo/riwayat/struk jaringan lama tidak boleh tampil seolah-olah data jaringan baru — jadi wallet diputus dan kamu harus connect ulang di jaringan baru. Struk pembayaran hanya tampil di jaringan tempatnya dibuat.
-- **Deep link Phantom + link Explorer** mengikuti jaringan aktif (cluster `devnet` / `testnet` / `mainnet-beta`).
-- **Merchant Mode dan harga SOL live** bekerja sama di semua jaringan — kurs CoinGecko adalah harga pasar, bukan harga jaringan.
-- **USDC Testnet tidak ada.** Circle tidak menerbitkan USDC di cluster Solana Testnet (daftar resmi Circle hanya mencantumkan "Solana Devnet" untuk testing, dan RPC testnet menolak mint devnet: "Invalid param: not a Token mint"). Maka di Testnet aplikasi ini **SOL-only**: opsi USDC dinonaktifkan di semua form (Kirim, Merchant, Terima) dengan catatan yang jelas. USDC tersedia di Devnet (`4zMMC9…JgZJDncDU`) dan Mainnet (`EPjFWdd5…ZwyTDt1v`, keduanya 6 desimal, keduanya dari Circle).
+- **Default is always Devnet** — never Mainnet, even if you last used Mainnet and then closed the tab (the choice is stored in localStorage, but an unrecognized value falls back to Devnet).
+- **Switching networks = disconnect the wallet.** The Phantom session is tied to the old network's cluster, and the old network's balances/history/receipts must not show up as if they were the new network's data — so the wallet is disconnected and you have to connect again on the new network. Payment receipts only show on the network where they were created.
+- **Phantom deep link + Explorer links** follow the active network (cluster `devnet` / `testnet` / `mainnet-beta`).
+- **Merchant Mode and the live SOL price** work the same on every network — the CoinGecko rate is the market price, not a network price.
+- **There is no USDC on Testnet.** Circle does not issue USDC on the Solana Testnet cluster (Circle's official list only names "Solana Devnet" for testing, and the testnet RPC rejects the devnet mint: "Invalid param: not a Token mint"). So on Testnet this app is **SOL-only**: the USDC option is disabled in every form (Send, Merchant, Receive) with a clear note. USDC is available on Devnet (`4zMMC9…JgZJDncDU`) and Mainnet (`EPjFWdd5…ZwyTDt1v`, both 6 decimals, both from Circle).
 
-### Keamanan Mainnet (wajib dibaca sebelum kirim di Mainnet)
+### Mainnet safety (read before sending on Mainnet)
 
-1. **Konfirmasi ekstra sebelum kirim apa pun** (kirim manual, bayar dari link, bayar tagihan Merchant): setelah panel konfirmasi biasa, muncul panel merah terpisah yang menampilkan **jumlah persis, token, dan alamat penerima** + peringatan "Transaksi ini memakai **UANG ASLI** dan **tidak bisa dibatalkan**". Kirim hanya terjadi bila kamu menekan **"Ya, Kirim dengan Uang Asli"** di panel itu.
-2. **Kotak peringatan merah** di atas aplikasi menggantikan kotak kuning saat Mainnet aktif.
-3. **Tidak ada faucet di Mainnet** — SOL harus dibeli atau ditransfer dari wallet lain (lihat bawah).
-4. **Belum pernah diuji dengan dana sungguhan.** Kirim Mainnet tidak pernah dicoba saat build — pengiriman Mainnet pertama harus dilakukan sendiri oleh pengguna, dengan jumlah kecil dulu, dan risiko sepenuhnya di tangan pengguna.
+1. **Extra confirmation before sending anything** (manual send, pay from a link, pay a Merchant bill): after the regular confirmation panel, a separate red panel appears showing the **exact amount, token, and recipient address** + the warning "This transaction uses **REAL MONEY** and **cannot be reversed**". Sending only happens if you press **"Yes, Send with Real Money"** on that panel.
+2. **A red warning box** above the app replaces the amber box while Mainnet is active.
+3. **No faucet on Mainnet** — SOL must be bought or transferred from another wallet (see below).
+4. **Never tested with real funds.** Mainnet sending was never tried during the build — the first Mainnet send must be done by the user themselves, with a small amount first, and the risk is entirely theirs.
 
-## Install sebagai aplikasi (PWA)
+## Install as an app (PWA)
 
-Konekta bisa di-install di HP seperti aplikasi biasa — ikon di layar utama, dibuka fullscreen tanpa bilah alamat browser:
+Konekta can be installed on a phone like a regular app — an icon on the home screen, opened fullscreen without the browser address bar:
 
-- **Android (Chrome)**: buka demo di Chrome → menu ⋮ → **Install aplikasi** (atau **Tambahkan ke layar utama**). Bila tombol **"Install Aplikasi"** muncul di kartu Dompet, ketuk itu.
-- **iPhone (Safari)**: buka demo di Safari → tombol **Share** → **Add to Home Screen**.
-- **Desktop (Chrome/Edge)**: ikon install di bilah alamat, atau menu → Install.
+- **Android (Chrome)**: open the demo in Chrome → menu ⋮ → **Install app** (or **Add to Home screen**). If the **"Install App"** button appears on the Wallet card, tap that.
+- **iPhone (Safari)**: open the demo in Safari → **Share** button → **Add to Home Screen**.
+- **Desktop (Chrome/Edge)**: the install icon in the address bar, or menu → Install.
 
-Setelah ter-install, aplikasi tetap mengambil harga, saldo, dan riwayat dari jaringan seperti biasa — service worker hanya men-cache file aplikasinya sendiri (agar bisa dibuka cepat / saat offline tampil shell-nya), **tidak pernah** men-cache respons API. Bila ada update aplikasi, versi cache dinaikkan (`CACHE_VERSION` di `sw.js`) supaya perangkat mengambil versi terbaru.
+After installing, the app still fetches prices, balances, and history from the network as usual — the service worker only caches the app's own files (so it opens fast / shows its shell offline), and **never** caches API responses. When the app updates, the cache version is bumped (`CACHE_VERSION` in `sw.js`) so devices pick up the latest version.
 
-## Connect Phantom di HP
+## Connect Phantom on a phone
 
-Ada dua cara — keduanya ditandatangani di Phantom, bukan di Konekta; cluster deep link mengikuti jaringan aktif (devnet / testnet / mainnet-beta):
+Two ways — both sign in Phantom, not in Konekta; the deep-link cluster follows the active network (devnet / testnet / mainnet-beta):
 
-- **Lewat browser di dalam aplikasi Phantom (cara lama)**: buka aplikasi **Phantom** → tab **Browser** di dalam Phantom → tempel link demo Konekta → di sana Phantom menyuntikkan wallet-nya dan tombol "Hubungkan Wallet" jalan seperti di laptop.
-- **Lewat deep link, dari browser HP biasa (cara baru)**: buka demo di Chrome/Safari HP seperti biasa → ketuk "Hubungkan Wallet" → **aplikasi Phantom terbuka** untuk menyetujui koneksi → kamu kembali ke Konekta dengan wallet terhubung. Kirim pun sama: ketuk "Konfirmasi & Kirim" → Phantom terbuka untuk tanda tangan → kembali ke Konekta dengan struk. Cara ini yang dipakai aplikasi di video demo yang dikirim user (alurnya sama persis).
-- **Di laptop**: pakai ekstensi Phantom di browser seperti biasa — klik "Hubungkan Wallet".
-- **Jujur**: meng-install PWA **tidak mengubah** soal wallet — aplikasi yang dibuka dari layar utama tidak punya ekstensi browser, jadi di HP wallet tetap connect lewat deep link atau lewat browser di dalam aplikasi Phantom.
+- **Through the browser inside the Phantom app (the old way)**: open the **Phantom** app → the **Browser** tab inside Phantom → paste the Konekta demo link → there Phantom injects its wallet and the "Connect Wallet" button works like on a laptop.
+- **Through a deep link, from a regular phone browser (the new way)**: open the demo in the phone's Chrome/Safari as usual → tap "Connect Wallet" → **the Phantom app opens** to approve the connection → you return to Konekta with the wallet connected. Sending works the same: tap "Confirm & Send" → Phantom opens for the signature → back to Konekta with a receipt. This is the flow the app in the demo video the user sent uses (exactly the same flow).
+- **On a laptop**: use the Phantom extension in the browser as usual — click "Connect Wallet".
+- **Honest note**: installing the PWA **does not change** anything about wallets — an app opened from the home screen has no browser extensions, so on a phone the wallet still connects via deep link or via the browser inside the Phantom app.
 
-### Cara kerja deep link (dan peringatan Phantom)
+### How the deep link works (and Phantom's warning)
 
-Deep link memakai protokol resmi Phantom (`https://phantom.app/ul/v1/connect` dan `v1/signAndSendTransaction`, cluster mengikuti jaringan aktif):
+The deep link uses Phantom's official protocol (`https://phantom.app/ul/v1/connect` and `v1/signAndSendTransaction`, cluster following the active network):
 
-1. Saat ketuk connect, aplikasi membuat **keypair X25519 ephemeral** (sekali pakai, dibuat di browser kamu) dan membuka Phantom dengan `dapp_encryption_public_key` + `redirect_link` kembali ke aplikasi (`?phantom=connect`).
-2. Phantom kembali dengan `phantom_encryption_public_key`, `nonce`, dan `data` terenkripsi; aplikasi menurunkan shared secret (NaCl box) dan mendekripsi respons → alamat wallet + token sesi.
-3. Saat kirim, transaksi yang sama seperti biasa dibuat di aplikasi, dienkripsi dengan shared secret, dan dikirim ke `v1/signAndSendTransaction` (`?phantom=sign`); Phantom mengembalikan signature terenkripsi, lalu aplikasi menjalankan alur konfirmasi + struk yang sama.
-4. **Yang disimpan**: di **localStorage dengan TTL** — keypair ephemeral dapp (maks 10 menit, dihapus begitu koneksi berhasil), shared secret + token sesi + alamat wallet (maks 24 jam, supaya wallet tetap terhubung bila tab dimuat ulang), dan draft pengiriman yang menunggu tanda tangan (maks 15 menit). sessionStorage hanya dibaca sebagai fallback lama. **Tidak pernah** private key / seed phrase wallet — aplikasi tidak pernah melihatnya.
-5. **Peringatan "Identitas aplikasi ini tidak dapat diverifikasi"** dari Phantom adalah **normal, bukan bug**: Phantom menampilkan itu untuk aplikasi yang belum terverifikasi (seperti demo di GitHub Pages ini). Tetap bisa dihubungkan — periksa saja alamat/nama aplikasi yang tampil sebelum menyetujui.
-6. **Batas**: blockhash transaksi kedaluwarsa ~60–90 detik — bila terlalu lama di Phantom, transaksi ditolak dan kamu bisa coba kirim lagi. Sesi koneksi bertahan bila tab dibuang Chrome saat di Phantom (disimpan di localStorage) — error "Sesi koneksi tidak ditemukan" hanya muncul bila kembalian datang lebih dari 10 menit setelah connect, atau penyimpanan browser dibersihkan.
+1. When you tap connect, the app creates an **ephemeral X25519 keypair** (single-use, made in your browser) and opens Phantom with `dapp_encryption_public_key` + a `redirect_link` back to the app (`?phantom=connect`).
+2. Phantom returns with `phantom_encryption_public_key`, `nonce`, and encrypted `data`; the app derives the shared secret (NaCl box) and decrypts the response → wallet address + session token.
+3. When sending, the same transaction as usual is built in the app, encrypted with the shared secret, and sent to `v1/signAndSendTransaction` (`?phantom=sign`); Phantom returns the encrypted signature, then the app runs the same confirmation + receipt flow.
+4. **What is stored**: in **localStorage with TTL** — the ephemeral dapp keypair (max 10 minutes, deleted once the connection succeeds), the shared secret + session token + wallet address (max 24 hours, so the wallet stays connected if the tab reloads), and the send draft waiting for a signature (max 15 minutes). sessionStorage is only read as a legacy fallback. **Never** the wallet's private key / seed phrase — the app never sees them.
+5. Phantom's **"This app's identity cannot be verified"** warning is **normal, not a bug**: Phantom shows it for apps that are not verified yet (like this demo on GitHub Pages). You can still connect — just check the address/app name shown before approving.
+6. **Limits**: a transaction's blockhash expires in ~60–90 seconds — if you linger too long in Phantom, the transaction is rejected and you can try sending again. The connection session survives if Chrome discards the tab while you're in Phantom (it is stored in localStorage) — the "Connection session not found" error only appears if the return comes more than 10 minutes after connecting, or if the browser storage was cleared.
 
-## Cara mendapatkan SOL gratis (Devnet / Testnet)
+## Getting free SOL (Devnet / Testnet)
 
-- **Devnet**: buka **https://faucet.solana.com** — pilih jaringan **Devnet**, masukkan alamat wallet kamu, lalu klaim (biasanya 2 SOL per permintaan; ada batas harian). Atau lewat Solana CLI: `solana airdrop 2 --url devnet` (butuh dompet CLI devnet).
-- **Testnet**: buka **https://faucet.solana.com** — pilih jaringan **Testnet**. Sama seperti devnet, hanya saja jaringannya Testnet.
-- **Mainnet: tidak ada faucet.** SOL mainnet harus dibeli (bursa) atau ditransfer dari wallet lain — tidak ada SOL gratis di Mainnet.
-- **USDC devnet**: tidak ada faucet resmi yang selalu tersedia — minta ke seseorang yang punya USDC devnet, atau tukar SOL devnet di DEX devnet. Mint USDC devnet yang dipakai aplikasi ini: `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` (Circle, 6 desimal).
-- **USDC testnet: tidak ada.** Circle tidak menerbitkan USDC di Solana Testnet — di Testnet hanya SOL yang bisa dipakai (lihat "Filter jaringan").
+- **Devnet**: open **https://faucet.solana.com** — pick the **Devnet** network, enter your wallet address, then claim (usually 2 SOL per request; there is a daily limit). Or via the Solana CLI: `solana airdrop 2 --url devnet` (needs a devnet CLI wallet).
+- **Testnet**: open **https://faucet.solana.com** — pick the **Testnet** network. Same as devnet, just a different network.
+- **Mainnet: no faucet.** Mainnet SOL must be bought (exchange) or transferred from another wallet — there is no free SOL on Mainnet.
+- **Devnet USDC**: no official faucet is reliably available — ask someone who has devnet USDC, or swap devnet SOL on a devnet DEX. The devnet USDC mint this app uses: `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` (Circle, 6 decimals).
+- **Testnet USDC: none.** Circle does not issue USDC on Solana Testnet — on Testnet only SOL can be used (see "Network filter").
 
-## Cara pakai
+## How to use
 
-1. **Hubungkan wallet** — klik "Hubungkan Wallet" dengan Phantom atau Solflare terpasang di browser. Semua transaksi ditandatangani di wallet kamu sendiri. (Tidak ada wallet? Masukkan alamat Solana di kolom "Alamat Solana" lalu klik "Lihat Saldo & Riwayat" — mode hanya-baca: bisa lihat saldo, QR terima, dan riwayat, tapi tidak bisa mengirim.)
-2. **Saldo** — menampilkan SOL dan USDC jaringan aktif beserta tombol muat ulang, plus **harga SOL live dalam Rupiah dan USD** ("Harga SOL: RpX / $Y — Data by CoinGecko"), diperbarui otomatis tiap 60 detik. Bila kurs gagal diambil (offline / rate limit), tampil "harga tidak tersedia" — aplikasi tidak pernah mengarang harga. Di Testnet, baris USDC berbunyi "tidak tersedia di Testnet" (lihat "Filter jaringan").
-3. **Kirim** — pilih token (SOL/USDC; di Testnet hanya SOL), isi alamat penerima dan jumlah, lalu "Tinjau Pengiriman" dan "Konfirmasi & Kirim". Aplikasi memeriksa alamat valid, jumlah > 0, dan saldo cukup. **Di Mainnet, setelah itu muncul panel konfirmasi ekstra** (lihat "Keamanan Mainnet"). Setelah terkirim, tampil signature + tautan ke Solana Explorer (jaringan aktif) **dan struk digital** (lihat bawah). Atau **bayar dari link tagihan**: tempel URL Solana Pay dari penjual → lihat detail tagihan → "Bayar Tagihan Ini" mengisi form kirim otomatis (link USDC hanya diterima bila mint-nya cocok dengan jaringan aktif).
-4. **Terima** — alamat wallet kamu + QR code Solana Pay (`solana:<alamat>?amount=...&label=...&message=...`). Isi jumlah/label/pesan (opsional) untuk membuat QR berisi permintaan pembayaran. Alamat dan URL bisa disalin.
-5. **Merchant** — buat tagihan dalam Rupiah: isi jumlah (Rp) + catatan (opsional), pilih dibayar USDC atau SOL, lalu "Buat Tagihan & Kunci Rate". Aplikasi mengambil kurs live CoinGecko, menghitung jumlah kripto yang pas (dihitung eksak, dibulatkan ke bawah supaya pembeli tidak membayar lebih), lalu menampilkan QR + URL Solana Pay. **Rate dikunci 60 detik** dengan hitung mundur ("Rate terkunci Rp18.xxx/USDC · 58 dtk lagi"); setelah habis, rate diperbarui otomatis. Perlu wallet terhubung — tagihan dibayar ke alamat wallet kamu. Di Testnet hanya SOL yang bisa dipilih; di Mainnet tagihan dibayar dengan uang asli.
-6. **Riwayat** — 10 transaksi terakhir dari alamat itu (RPC jaringan aktif `getSignaturesForAddress`): status berhasil/gagal, jumlah, waktu, dan tautan Explorer. Di atasnya ada **Struk Pembayaran**: struk dari setiap pengiriman yang kamu lakukan lewat aplikasi, tersimpan di perangkat ini (localStorage), dengan status **Lunas** (terkonfirmasi on-chain), **Menunggu** (terkirim tapi belum terkonfirmasi), atau **Gagal**. Struk "Menunggu" bisa dicek ulang dengan tombol "Periksa status". **Struk hanya tampil di jaringan tempatnya dibuat** — pindah jaringan menyembunyikan struk jaringan lama.
+1. **Connect your wallet** — click "Connect Wallet" with Phantom or Solflare installed in the browser. All transactions are signed in your own wallet. (No wallet? Enter a Solana address in the "Solana Address" field, then click "View Balance & History" — read-only mode: you can view the balance, receive QR, and history, but you cannot send.)
+2. **Balance** — shows the active network's SOL and USDC with a reload button, plus a **live SOL price in Rupiah and USD** ("SOL Price: RpX / $Y — Data by CoinGecko"), refreshed automatically every 60 seconds. If the rate fails to load (offline / rate limit), it shows "price unavailable" — the app never invents a price. On Testnet, the USDC row reads "not available on Testnet" (see "Network filter").
+3. **Send** — pick a token (SOL/USDC; on Testnet only SOL), enter the recipient address and amount, then "Review Send" and "Confirm & Send". The app checks that the address is valid, the amount is > 0, and the balance is sufficient. **On Mainnet, an extra confirmation panel appears after that** (see "Mainnet safety"). After sending, it shows the signature + a link to Solana Explorer (active network) **and a digital receipt** (see below). Or **pay from a bill link**: paste a seller's Solana Pay URL → view the bill details → "Pay This Bill" fills the send form automatically (a USDC link is only accepted if its mint matches the active network).
+4. **Receive** — your wallet address + a Solana Pay QR code (`solana:<address>?amount=...&label=...&message=...`). Fill in an amount/label/message (optional) to make a QR containing a payment request. The address and URL can be copied.
+5. **Merchant** — create a bill in Rupiah: enter the amount (Rp) + a note (optional), choose USDC or SOL, then "Create Bill & Lock Rate". The app fetches the live CoinGecko rate, computes the exact matching crypto amount (computed exactly, rounded down so the buyer never pays more), then shows a QR + Solana Pay URL. **The rate is locked for 60 seconds** with a countdown ("Rate locked Rp18.xxx/USDC · 58s left"); after it expires, the rate refreshes automatically. A wallet must be connected — bills are paid to your wallet address. On Testnet only SOL can be picked; on Mainnet bills are paid with real money.
+6. **History** — the last 10 transactions for that address (active network's RPC `getSignaturesForAddress`): success/failure status, amount, time, and Explorer links. Above it is **Payment Receipt**: a receipt for every send you made through the app, stored on this device (localStorage), with status **Settled** (confirmed on-chain), **Pending** (sent but not yet confirmed), or **Failed**. "Pending" receipts can be re-checked with the "Check status" button. **Receipts only show on the network where they were created** — switching networks hides the old network's receipts.
 
-## Struk: "Sent ≠ paid"
+## Receipts: "Sent ≠ paid"
 
-Kirim saja belum dihitung lunas. Setelah transaksi terkirim, aplikasi memantau signature di RPC jaringan aktif (`getSignatureStatuses`) sampai ~60 detik: bila statusnya `confirmed`/`finalized`, struk berbunyi **"Lunas — terkonfirmasi on-chain"**; bila waktu habis, struk berbunyi **"Terkirim — menunggu konfirmasi"** dan bisa diperiksa lagi nanti dari tab Riwayat.
+Sending alone does not count as settled. After a transaction is sent, the app watches the signature on the active network's RPC (`getSignatureStatuses`) for ~60 seconds: if the status is `confirmed`/`finalized`, the receipt reads **"Settled — confirmed on-chain"**; if time runs out, the receipt reads **"Sent — waiting for on-chain confirmation"** and can be checked again later from the History tab.
 
-## Desain
+## Design
 
-Tampilan bergaya fintech modern, tetap dengan merek yang sama (navy `#101c2e` + hijau `#19a974`, sesuai ikon "K"):
+A modern fintech look, keeping the same brand (navy `#101c2e` + green `#19a974`, matching the "K" icon):
 
-- **Header**: gradasi navy → hijau (diawali `#101c2e`, jadi `theme_color` PWA tidak berubah), logo "K", filter jaringan segmented (Devnet hijau / Testnet kuning-oranye / Mainnet merah) + pill status jaringan aktif di bawahnya (hijau "DEVNET · BUKAN UANG ASLI", kuning "TESTNET · BUKAN UANG ASLI", merah "MAINNET · UANG ASLI").
-- **Tipografi**: Plus Jakarta Sans dari Google Fonts CDN, dengan fallback font sistem bila CDN tidak terjangkau (aplikasi tetap tampil normal saat offline).
-- **Hero saldo**: kartu gradasi navy-hijau dengan angka SOL besar; harga SOL live (IDR/USD) di bawahnya dengan titik "live" berdenyut.
-- **Tab**: segmented control — satu wadah membulat dengan pil aktif navy yang bergeser (CSS `:has`, tanpa JS; browser lama tanpa `:has` memakai latar navy pada tab aktif sebagai fallback), ikon SVG + label di tiap tab.
-- **Kartu & tombol**: kartu putih berbayangan lembut, sudut membulat besar; tombol utama bergradasi hijau dengan efek tekan; input dengan focus ring hijau; pill status ("Lunas" hijau, "Menunggu" kuning, "Gagal" merah) berlatar lembut.
-- **Sentuhan**: target sentuh minimal 44px, transisi 150–200ms saat pindah tab dan menekan tombol, animasi masuk panel yang halus (dimatikan bila pengguna mengaktifkan `prefers-reduced-motion`).
+- **Header**: navy → green gradient (starting at `#101c2e`, so the PWA `theme_color` does not change), "K" logo, network filter segmented control (Devnet green / Testnet amber / Mainnet red) + active-network status pill below it (green "DEVNET · NOT REAL MONEY", amber "TESTNET · NOT REAL MONEY", red "MAINNET · REAL MONEY").
+- **Typography**: Plus Jakarta Sans from the Google Fonts CDN, with a system-font fallback if the CDN is unreachable (the app still looks normal offline).
+- **Balance hero**: navy-green gradient card with a large SOL number; live SOL price (IDR/USD) below it with a pulsing "live" dot.
+- **Tabs**: segmented control — one rounded container with an active navy pill that slides (CSS `:has`, no JS; old browsers without `:has` use a navy background on the active tab as a fallback), SVG icon + label on each tab.
+- **Cards & buttons**: soft-shadowed white cards with large rounded corners; green-gradient primary buttons with a press effect; inputs with a green focus ring; status pills ("Settled" green, "Pending" amber, "Failed" red) on soft backgrounds.
+- **Touch**: minimum 44px touch targets, 150–200ms transitions when switching tabs and pressing buttons, smooth panel entrance animations (disabled when the user enables `prefers-reduced-motion`).
 
-## Catatan teknis
+## Technical notes
 
-- **Jaringan & USDC** (satu-satunya sumber kebenaran: `NETWORKS` di `lib/pay.js`):
-  | Jaringan | RPC | Cluster Phantom / Explorer | USDC (Circle, 6 desimal) |
+- **Networks & USDC** (single source of truth: `NETWORKS` in `lib/pay.js`):
+  | Network | RPC | Phantom / Explorer cluster | USDC (Circle, 6 decimals) |
   |---|---|---|---|
   | Devnet | `api.devnet.solana.com` | `devnet` | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` |
-  | Testnet | `api.testnet.solana.com` | `testnet` | **tidak ada — SOL-only** (Circle tidak menerbitkan USDC di Solana Testnet; dicek via daftar resmi Circle + RPC testnet 6 Des 2026) |
-  | Mainnet | `api.mainnet-beta.solana.com` | `mainnet-beta` | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` (supply ~8,02 miliar USDC, dicek via RPC mainnet 6 Des 2026) |
-  (Perhatian: alamat 42-karakter `…JgZJDnc` yang kadang beredar itu salah — kurang dua karakter `DU` — dan ditolak RPC.)
-- **Format Solana Pay** (spesifikasi v1): `solana:<penerima>?amount=<jumlah>&spl-token=<mint>&reference=<ref>&label=<label>&message=<pesan>&memo=<memo>`. Jumlah dalam satuan user (SOL atau uiAmount token), tanpa notasi ilmiah.
-- **Kirim USDC**: aplikasi membuat akun token penerima (ATA) dulu bila belum ada — biayanya ±0,002 SOL, dibayar pengirim.
-- **"Kunci rate" bukan kunci di chain**: rate tagihan adalah kuotasi yang berlaku 60 detik, lalu dihitung ulang dari kurs CoinGecko terbaru. Tidak ada yang mengunci harga di blockchain.
-- **Notifikasi push TIDAK ada**: tidak ada server, jadi tidak ada notifikasi push ke HP. Yang ada adalah struk digital di dalam aplikasi (tab Riwayat) — statusnya diperbarui saat aplikasi dibuka / tombol "Periksa status" ditekan.
-- **Batas laju RPC**: RPC publik membatasi laju (HTTP 429). Aplikasi me-retry otomatis sampai 3 kali dengan jeda; riwayat juga dijeda antar panggilan. Bila riwayat menampilkan jumlah "—" pada satu baris, artinya detail transaksi itu tidak berhasil diambil karena batas laju — signature dan statusnya tetap asli.
-- **Batas laju CoinGecko**: endpoint publik gratis dibatasi (~10–30 panggilan/menit per IP). Aplikasi mengambil kurs saat dibuka, tiap 60 detik, dan saat membuat tagihan — bila kena batas, tampil "harga tidak tersedia" / "gagal mengambil kurs" dan bisa dicoba lagi. Tidak ada API key yang dipakai atau disimpan.
-- **Tidak ada yang disimpan**: aplikasi tidak menyimpan, membuat, atau menampilkan private key/seed phrase. Tidak ada backend, tidak ada database, tidak ada pelacakan. Yang disimpan hanya struk pembayaran + pilihan jaringan di localStorage perangkat kamu sendiri (bisa dihapus dengan membersihkan data situs).
-- **Mainnet**: kirim Mainnet **belum pernah diuji dengan dana sungguhan** — panel konfirmasi ekstra dan seluruh alur Mainnet hanya diuji dengan wallet mock + data RPC asli (lihat `BUILD.md`). Pengiriman Mainnet pertama harus dilakukan sendiri oleh pengguna, dengan jumlah kecil dulu.
+  | Testnet | `api.testnet.solana.com` | `testnet` | **none — SOL-only** (Circle does not issue USDC on Solana Testnet; checked via Circle's official list + testnet RPC 6 Dec 2026) |
+  | Mainnet | `api.mainnet-beta.solana.com` | `mainnet-beta` | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` (supply ~8.02 billion USDC, checked via mainnet RPC 6 Dec 2026) |
+  (Note: the 42-character address `…JgZJDnc` that sometimes circulates is wrong — it is missing two characters `DU` — and is rejected by the RPC.)
+- **Solana Pay format** (spec v1): `solana:<recipient>?amount=<amount>&spl-token=<mint>&reference=<ref>&label=<label>&message=<message>&memo=<memo>`. Amounts in user units (SOL or token uiAmount), no scientific notation.
+- **Sending USDC**: the app creates the recipient's token account (ATA) first if it does not exist yet — the cost is ±0.002 SOL, paid by the sender.
+- **"Rate lock" is not an on-chain lock**: a bill's rate is a quote valid for 60 seconds, then recalculated from the latest CoinGecko rate. Nothing locks the price on the blockchain.
+- **No push notifications**: there is no server, so there are no push notifications to the phone. What exists is the digital receipt inside the app (History tab) — its status updates when the app is opened / the "Check status" button is pressed.
+- **RPC rate limits**: the public RPC rate-limits (HTTP 429). The app retries automatically up to 3 times with delays; history is also paced between calls. If a history row shows an amount of "—", it means that transaction's details could not be fetched because of the rate limit — its signature and status are still real.
+- **CoinGecko rate limits**: the free public endpoint is limited (~10–30 calls/minute per IP). The app fetches the rate on open, every 60 seconds, and when creating a bill — if it hits the limit, it shows "price unavailable" / "failed to fetch the rate" and can be retried. No API key is used or stored.
+- **Nothing is stored**: the app does not store, create, or display private keys/seed phrases. No backend, no database, no tracking. Only payment receipts + the network choice are stored in localStorage on your own device (clearable by clearing site data). Receipts stored before the English UI used Indonesian statuses (`lunas`/`menunggu`/`gagal`); they are migrated to `settled`/`pending`/`failed` on load.
+- **Mainnet**: Mainnet sending has **never been tested with real funds** — the extra confirmation panel and the whole Mainnet flow were only tested with a mock wallet + real RPC data (see `BUILD.md`). The first Mainnet send must be done by the user themselves, with a small amount first.
 
-## Struktur proyek
+## Project structure
 
 ```
-index.html                  UI (mobile-first, Indonesia)
-styles.css                  gaya
-app.js                      logika: wallet (injected + Phantom deep link), saldo, kirim, terima, merchant, riwayat + struk (ES module)
-                            + registrasi service worker & tombol install PWA
-lib/pay.js                  fungsi murni: base58 (+encode), validasi, konversi, URL Solana Pay, konversi Rp->kripto,
-                            kunci rate 60 dtk, parse link tagihan, status struk, + config jaringan NETWORKS
-                            (RPC/cluster/mint per jaringan, default devnet)
-lib/phantom.js              protokol deep link Phantom: URL connect/signAndSendTransaction, enkripsi/dekripsi NaCl box,
-                            parse kembalian (?phantom=connect / ?phantom=sign), penyimpanan localStorage ber-TTL
-manifest.webmanifest        manifest PWA (nama, warna, ikon)
-sw.js                       service worker: cache app shell saja, API tidak pernah di-cache
-icons/                      ikon PWA: icon-192.png, icon-512.png, maskable-512.png ("K" hijau di navy)
-test/pay.test.js            118 test unit (node --test) — termasuk round-trip enkripsi Phantom (butuh tweetnacl)
-                            + 22 test jaringan (config, mint, Explorer, parse link per jaringan, wiring filter & panel mainnet)
-package.json                devDependency tweetnacl (hanya untuk test Node) — jalankan `npm install` sekali
-scripts/screenshot.mjs      screenshot Playwright (9 tampilan: 1–6 lama + 7-testnet, 8-mainnet, 9-mainnet-confirm; data asli)
-scripts/pwa-check.mjs       verifikasi PWA Playwright (manifest, service worker, 0 page error)
-scripts/phantom-check.mjs   verifikasi deep link Phantom Playwright (7 kasus: URL keluar + kembalian terenkripsi simulasi
-                            + cluster mengikuti jaringan aktif, 0 page error)
-docs/screenshots/           hasil screenshot (1-home, 2-kirim, 3-terima, 4-riwayat, 5-merchant, 6-struk, 7-pwa,
+index.html                  UI (mobile-first, English)
+styles.css                  styles
+app.js                      logic: wallet (injected + Phantom deep link), balance, send, receive, merchant, history + receipts (ES module)
+                            + service worker registration & PWA install button
+lib/pay.js                  pure functions: base58 (+encode), validation, conversion, Solana Pay URL, Rp->crypto conversion,
+                            60 s rate lock, bill link parsing, receipt status, + NETWORKS config
+                            (RPC/cluster/mint per network, default devnet)
+lib/phantom.js              Phantom deep link protocol: connect/signAndSendTransaction URLs, NaCl box encryption/decryption,
+                            parsing returns (?phantom=connect / ?phantom=sign), TTL localStorage
+manifest.webmanifest        PWA manifest (name, colors, icons)
+sw.js                       service worker: caches the app shell only, never caches APIs
+icons/                      PWA icons: icon-192.png, icon-512.png, maskable-512.png (green "K" on navy)
+test/pay.test.js            118 unit tests (node --test) — including Phantom encryption round-trips (needs tweetnacl)
+                            + 22 network tests (config, mint, Explorer, per-network link parsing, filter & mainnet panel wiring)
+package.json                devDependency tweetnacl (Node tests only) — run `npm install` once
+scripts/screenshot.mjs      Playwright screenshots (9 views: 1–6 old + 7-testnet, 8-mainnet, 9-mainnet-confirm; real data)
+scripts/pwa-check.mjs       Playwright PWA verification (manifest, service worker, 0 page errors)
+scripts/phantom-check.mjs   Playwright Phantom deep link verification (7 cases: outgoing URL + simulated encrypted returns
+                            + cluster following the active network, 0 page errors)
+docs/screenshots/           screenshot results (1-home, 2-kirim, 3-terima, 4-riwayat, 5-merchant, 6-struk, 7-pwa,
                             7-testnet, 8-mainnet, 8-phantom-connect, 9-mainnet-confirm, 9-phantom-connected, 10-phantom-sign)
-BUILD.md                    log build & verifikasi
+BUILD.md                    build & verification log
 ```
 
-## Test & screenshot
+## Tests & screenshots
 
 ```bash
-npm install                  # sekali saja — tweetnacl (devDependency, hanya untuk test Node)
-node --test test/pay.test.js     # 118 test, semua harus lolos
-node scripts/screenshot.mjs     # 9 screenshot Playwright, 0 page error
-node scripts/pwa-check.mjs      # verifikasi PWA (manifest, service worker), 0 page error
-node scripts/phantom-check.mjs  # verifikasi deep link Phantom (7 kasus, termasuk cluster per jaringan), 0 page error
+npm install                  # once — tweetnacl (devDependency, Node tests only)
+node --test test/pay.test.js     # 118 tests, all must pass
+node scripts/screenshot.mjs     # 9 Playwright screenshots, 0 page errors
+node scripts/pwa-check.mjs      # PWA verification (manifest, service worker), 0 page errors
+node scripts/phantom-check.mjs  # Phantom deep link verification (7 cases, including per-network cluster), 0 page errors
 ```
 
-Detail verifikasi ada di `BUILD.md`.
+Verification details are in `BUILD.md`.

@@ -53,6 +53,8 @@
 // Usage: node scripts/screenshot.mjs
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import net from 'node:net';
 import { readFile, mkdir } from 'node:fs/promises';
 import { join, extname, dirname } from 'node:path';
@@ -240,7 +242,7 @@ try {
   await page.waitForFunction(
     () => document.getElementById('bill-quote').hidden === false
       && document.querySelector('#bill-qr img, #bill-qr canvas, #bill-qr table') !== null
-      && /Rate terkunci/.test(document.getElementById('bill-rate').textContent),
+      && /Rate locked/.test(document.getElementById('bill-rate').textContent),
     { timeout: 30000 },
   );
   await page.waitForTimeout(400);
@@ -308,7 +310,7 @@ try {
       const st = await rpc('getSignatureStatuses', [[s.signature]]);
       const status = st && st.value && st.value[0] && !st.value[0].err
         && (st.value[0].confirmationStatus === 'confirmed' || st.value[0].confirmationStatus === 'finalized')
-        ? 'lunas' : 'menunggu';
+        ? 'settled' : 'pending';
       return {
         signature: s.signature,
         amount,
@@ -347,7 +349,7 @@ try {
   await page.click('[data-network="testnet"]');
   await page.waitForFunction(
     () => document.getElementById('send-form').hidden === true
-      && document.getElementById('wallet-status').textContent.includes('Belum terhubung'),
+      && document.getElementById('wallet-status').textContent.includes('Not connected'),
     { timeout: 10000 },
   );
   const testnetState = await page.evaluate(() => ({
@@ -356,7 +358,7 @@ try {
     usdcDisabled: document.querySelector('#send-token option[value="USDC"]').disabled,
     usdcLabel: document.querySelector('#send-token option[value="USDC"]').textContent,
   }));
-  if (testnetState.pill !== 'TESTNET · BUKAN UANG ASLI') throw new Error(`pill testnet salah: ${testnetState.pill}`);
+  if (testnetState.pill !== 'TESTNET · NOT REAL MONEY') throw new Error(`pill testnet salah: ${testnetState.pill}`);
   if (!testnetState.faucet.includes('Testnet')) throw new Error(`petunjuk faucet testnet salah: ${testnetState.faucet}`);
   if (!testnetState.usdcDisabled) throw new Error('opsi USDC tidak dinonaktifkan di testnet');
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -367,7 +369,7 @@ try {
   // 8 — Mainnet: pill merah + kotak peringatan merah
   await page.click('[data-network="mainnet"]');
   await page.waitForFunction(
-    () => document.getElementById('network-pill').textContent === 'MAINNET · UANG ASLI'
+    () => document.getElementById('network-pill').textContent === 'MAINNET · REAL MONEY'
       && document.getElementById('warn-box').classList.contains('mainnet'),
     { timeout: 10000 },
   );
@@ -379,7 +381,7 @@ try {
   }));
   if (!mainnetState.warnTitle.includes('MAINNET')) throw new Error(`judul peringatan mainnet salah: ${mainnetState.warnTitle}`);
   if (!mainnetState.footer.includes('Mainnet')) throw new Error(`footer mainnet salah: ${mainnetState.footer}`);
-  if (!mainnetState.faucet.includes('Tidak ada faucet')) throw new Error(`petunjuk faucet mainnet salah: ${mainnetState.faucet}`);
+  if (!mainnetState.faucet.includes('No faucet')) throw new Error(`petunjuk faucet mainnet salah: ${mainnetState.faucet}`);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(OUT, '8-mainnet.png') });
@@ -399,6 +401,20 @@ try {
   const mainnetApi = await pwRequest.newContext({
     proxy: { server: `http://127.0.0.1:${fwdPort}` },
   });
+  const execFileAsync = promisify(execFile);
+  // Fallback for the Playwright request route: it resets (ECONNRESET) while
+  // reading large chunked bodies such as getBlock (~1 MB). curl through the
+  // same egress proxy fetches them fine. Same endpoint, same real data.
+  async function curlRpc(method, params) {
+    const payload = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+    const { stdout } = await execFileAsync('curl', [
+      '-s', '-m', '60', '-X', 'POST', 'https://api.mainnet-beta.solana.com',
+      '-H', 'Content-Type: application/json', '-d', payload,
+    ], { maxBuffer: 64 * 1024 * 1024 });
+    const data = JSON.parse(stdout);
+    if (data.error) throw new Error(data.error.message);
+    return data.result;
+  }
   async function mainnetRpc(method, params) {
     for (let a = 0; a < 6; a++) {
       try {
@@ -413,7 +429,7 @@ try {
         if (data.error) throw new Error(data.error.message);
         return data.result;
       } catch (e) {
-        if (a === 5) throw e;
+        if (a === 5) return curlRpc(method, params);
         await new Promise((r) => setTimeout(r, 1000 * 2 ** a));
       }
     }
@@ -475,7 +491,7 @@ try {
   await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
   // pilihan jaringan tersimpan di localStorage (mainnet dari shot 8)
   await page.waitForFunction(
-    () => document.getElementById('network-pill').textContent === 'MAINNET · UANG ASLI',
+    () => document.getElementById('network-pill').textContent === 'MAINNET · REAL MONEY',
     { timeout: 10000 },
   );
   await page.click('#btn-connect');

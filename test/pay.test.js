@@ -107,9 +107,9 @@ describe('Solana Pay URL', () => {
     assert.ok(!url.includes('amount='));
   });
   it('rejects bad recipient, bad amount, bad mint', () => {
-    assert.throws(() => buildSolanaPayUrl({ recipient: 'nope', amount: '1' }), /penerima/);
-    assert.throws(() => buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: 'abc' }), /Jumlah/);
-    assert.throws(() => buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '0.0000001', token: USDC_MINT }), /Jumlah/);
+    assert.throws(() => buildSolanaPayUrl({ recipient: 'nope', amount: '1' }), /recipient/);
+    assert.throws(() => buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: 'abc' }), /amount/);
+    assert.throws(() => buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '0.0000001', token: USDC_MINT }), /amount/);
     assert.throws(() => buildSolanaPayUrl({ recipient: DEMO_ADDR, token: 'nope' }), /mint/);
   });
   it('round-trips through parse', () => {
@@ -135,7 +135,7 @@ describe('display helpers', () => {
     assert.ok(explorerTxUrl('sig123').startsWith('https://explorer.solana.com/tx/sig123'));
     assert.ok(explorerAddressUrl(DEMO_ADDR).includes('cluster=devnet'));
   });
-  it('formats unix time in Indonesian', () => {
+  it('formats unix time', () => {
     const s = formatTime(1796480591);
     assert.ok(typeof s === 'string' && s.length > 5);
     assert.equal(formatTime(0), '—');
@@ -192,9 +192,9 @@ describe('Merchant Mode — idrToCrypto (exact, rounded DOWN)', () => {
   it('rejects invalid Rupiah and invalid/zero rates', () => {
     assert.throws(() => idrToCrypto('0', '18376.11', USDC_DECIMALS), /Rupiah/);
     assert.throws(() => idrToCrypto('abc', '18376.11', USDC_DECIMALS), /Rupiah/);
-    assert.throws(() => idrToCrypto('200000', '0', USDC_DECIMALS), /Kurs/);
-    assert.throws(() => idrToCrypto('200000', '-5', USDC_DECIMALS), /Kurs/);
-    assert.throws(() => idrToCrypto('200000', 'n/a', USDC_DECIMALS), /Kurs/);
+    assert.throws(() => idrToCrypto('200000', '0', USDC_DECIMALS), /rate/);
+    assert.throws(() => idrToCrypto('200000', '-5', USDC_DECIMALS), /rate/);
+    assert.throws(() => idrToCrypto('200000', 'n/a', USDC_DECIMALS), /rate/);
   });
 });
 
@@ -212,11 +212,11 @@ describe('Merchant Mode — quote lock (60 s)', () => {
     assert.equal(isQuoteExpired(1_060_000, 1_060_001), true);
   });
   it('formats the countdown in seconds (rounded up — the clock shows 59 until 58.0)', () => {
-    assert.equal(formatCountdown(58_400), '59 dtk');
-    assert.equal(formatCountdown(58_000), '58 dtk');
-    assert.equal(formatCountdown(59_001), '60 dtk');
-    assert.equal(formatCountdown(0), '0 dtk');
-    assert.equal(formatCountdown(-100), '0 dtk');
+    assert.equal(formatCountdown(58_400), '59s');
+    assert.equal(formatCountdown(58_000), '58s');
+    assert.equal(formatCountdown(59_001), '60s');
+    assert.equal(formatCountdown(0), '0s');
+    assert.equal(formatCountdown(-100), '0s');
   });
   it('uses the public CoinGecko endpoint with no key', () => {
     assert.ok(COINGECKO_PRICE_URL.startsWith('https://api.coingecko.com/api/v3/simple/price'));
@@ -246,59 +246,59 @@ describe('Pay from bill link — parseBillLink', () => {
     assert.equal(b.amount, '0.5');
   });
   it('rejects links without an amount, with zero, or with an unsupported token', () => {
-    assert.throws(() => parseBillLink(buildSolanaPayUrl({ recipient: DEMO_ADDR, label: 'Konekta' })), /jumlah/);
-    assert.throws(() => parseBillLink(`solana:${DEMO_ADDR}?amount=0`), /lebih dari 0/);
+    assert.throws(() => parseBillLink(buildSolanaPayUrl({ recipient: DEMO_ADDR, label: 'Konekta' })), /amount/);
+    assert.throws(() => parseBillLink(`solana:${DEMO_ADDR}?amount=0`), /greater than 0/);
     const otherMint = 'So11111111111111111111111111111111111111112'; // wSOL mint — not supported here
     assert.throws(
       () => parseBillLink(`solana:${DEMO_ADDR}?amount=1&spl-token=${otherMint}`),
-      /tidak didukung/,
+      /not supported/,
     );
     assert.throws(() => parseBillLink('https://example.com/pay'), /solana:/);
-    assert.throws(() => parseBillLink('solana:alamat-salah?amount=1'), /penerima/);
+    assert.throws(() => parseBillLink('solana:alamat-salah?amount=1'), /recipient/);
   });
 });
 
 describe('Receipt — status mapping & buildReceipt', () => {
   it('maps getSignatureStatuses entries to receipt status', () => {
-    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'confirmed', err: null }), 'lunas');
-    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'finalized', err: null }), 'lunas');
-    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'processed', err: null }), 'menunggu');
-    assert.equal(receiptStatusFromSignatureStatus(null), 'menunggu'); // not found yet
-    assert.equal(receiptStatusFromSignatureStatus(undefined), 'menunggu');
-    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'x'] } }), 'gagal');
-    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: null, err: 'x' }), 'gagal');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'confirmed', err: null }), 'settled');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'finalized', err: null }), 'settled');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'processed', err: null }), 'pending');
+    assert.equal(receiptStatusFromSignatureStatus(null), 'pending'); // not found yet
+    assert.equal(receiptStatusFromSignatureStatus(undefined), 'pending');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'x'] } }), 'failed');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: null, err: 'x' }), 'failed');
   });
   it('builds a valid receipt object (network defaults to devnet)', () => {
     const r = buildReceipt({
       signature: 'sigABC123', amount: '10.883696', token: 'USDC',
-      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'lunas', time: 1796480591,
+      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'settled', time: 1796480591,
     });
     assert.deepEqual(r, {
       signature: 'sigABC123', amount: '10.883696', token: 'USDC',
-      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'lunas', time: 1796480591, network: 'devnet',
+      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'settled', time: 1796480591, network: 'devnet',
     });
-    assert.ok(RECEIPT_STATUSES.includes('lunas') && RECEIPT_STATUSES.includes('menunggu') && RECEIPT_STATUSES.includes('gagal'));
+    assert.ok(RECEIPT_STATUSES.includes('settled') && RECEIPT_STATUSES.includes('pending') && RECEIPT_STATUSES.includes('failed'));
   });
   it('keeps an explicit network on the receipt and rejects an unknown one', () => {
     const base = {
       signature: 'sigABC123', amount: '1', token: 'SOL',
-      recipient: DEMO_ADDR, note: '', status: 'lunas', time: 1796480591,
+      recipient: DEMO_ADDR, note: '', status: 'settled', time: 1796480591,
     };
     assert.equal(buildReceipt({ ...base, network: 'mainnet' }).network, 'mainnet');
     assert.equal(buildReceipt({ ...base, network: 'testnet' }).network, 'testnet');
-    assert.throws(() => buildReceipt({ ...base, network: 'localnet' }), /Jaringan/);
+    assert.throws(() => buildReceipt({ ...base, network: 'localnet' }), /network/);
   });
   it('rejects malformed receipts', () => {
     const base = {
       signature: 'sigABC123', amount: '1', token: 'SOL',
-      recipient: DEMO_ADDR, note: '', status: 'lunas', time: 1796480591,
+      recipient: DEMO_ADDR, note: '', status: 'settled', time: 1796480591,
     };
-    assert.throws(() => buildReceipt({ ...base, signature: '' }), /Signature/);
-    assert.throws(() => buildReceipt({ ...base, token: 'BTC' }), /Token/);
-    assert.throws(() => buildReceipt({ ...base, recipient: 'salah' }), /penerima/);
-    assert.throws(() => buildReceipt({ ...base, status: 'pending' }), /Status/);
-    assert.throws(() => buildReceipt({ ...base, time: 0 }), /Waktu/);
-    assert.throws(() => buildReceipt(null), /tidak valid/);
+    assert.throws(() => buildReceipt({ ...base, signature: '' }), /signature/);
+    assert.throws(() => buildReceipt({ ...base, token: 'BTC' }), /token/);
+    assert.throws(() => buildReceipt({ ...base, recipient: 'salah' }), /recipient/);
+    assert.throws(() => buildReceipt({ ...base, status: 'bogus' }), /status/);
+    assert.throws(() => buildReceipt({ ...base, time: 0 }), /time/);
+    assert.throws(() => buildReceipt(null), /Invalid/);
   });
 });
 
@@ -326,8 +326,8 @@ describe('extractTxSummary', () => {
   }
   it('detects an incoming SOL transfer', () => {
     const s = extractTxSummary(baseTx(), wallet);
-    assert.equal(s.status, 'berhasil');
-    assert.equal(s.kind, 'terima');
+    assert.equal(s.status, 'success');
+    assert.equal(s.kind, 'receive');
     assert.equal(s.solDeltaLamports, 1_000_000_000n);
     assert.equal(s.signature, 'sigABC');
     assert.equal(s.time, 1796480591);
@@ -335,12 +335,12 @@ describe('extractTxSummary', () => {
   it('detects an outgoing SOL transfer (delta negative)', () => {
     const tx = baseTx({ meta: { preBalances: [2_000_000_000, 0], postBalances: [999_995_000, 0] } });
     const s = extractTxSummary(tx, wallet);
-    assert.equal(s.kind, 'kirim');
+    assert.equal(s.kind, 'send');
     assert.equal(s.solDeltaLamports, -1_000_005_000n);
   });
   it('marks a failed transaction', () => {
     const tx = baseTx({ meta: { err: { InstructionError: [0, 'Custom'] } } });
-    assert.equal(extractTxSummary(tx, wallet).status, 'gagal');
+    assert.equal(extractTxSummary(tx, wallet).status, 'failed');
   });
   it('detects a USDC receive from token balances', () => {
     const tx = baseTx({
@@ -352,9 +352,9 @@ describe('extractTxSummary', () => {
       },
     });
     const s = extractTxSummary(tx, wallet);
-    assert.equal(s.kind, 'terima');
+    assert.equal(s.kind, 'receive');
     assert.equal(s.tokenDelta.uiAmountString, '20');
-    assert.equal(s.tokenDelta.direction, 'terima');
+    assert.equal(s.tokenDelta.direction, 'receive');
   });
   it('detects a USDC send from token balances', () => {
     const tx = baseTx({
@@ -366,12 +366,12 @@ describe('extractTxSummary', () => {
       },
     });
     const s = extractTxSummary(tx, wallet);
-    assert.equal(s.kind, 'kirim');
+    assert.equal(s.kind, 'send');
     assert.equal(s.tokenDelta.uiAmountString, '4.5');
   });
   it('throws on a malformed transaction', () => {
-    assert.throws(() => extractTxSummary(null, wallet), /tidak valid/);
-    assert.throws(() => extractTxSummary({}, wallet), /tidak valid/);
+    assert.throws(() => extractTxSummary(null, wallet), /Invalid/);
+    assert.throws(() => extractTxSummary({}, wallet), /Invalid/);
   });
 });
 
@@ -525,7 +525,7 @@ describe('Phantom deep link — URL builders', () => {
     assert.throws(() => buildPhantomConnectUrl({ ...good, cluster: '' }), /cluster/);
     assert.throws(() => buildPhantomConnectUrl({ ...good, dappEncryptionPublicKey: 'bukan base58!!' }), /base58/);
     assert.throws(() => buildPhantomConnectUrl({ ...good, dappEncryptionPublicKey: base58Encode(new Uint8Array(16)) }), /32 byte/);
-    assert.throws(() => buildPhantomConnectUrl(null), /tidak valid/);
+    assert.throws(() => buildPhantomConnectUrl(null), /Invalid/);
   });
   it('builds the signAndSendTransaction URL with nonce + payload + sign marker', () => {
     const url = buildPhantomSignAndSendUrl({
@@ -552,8 +552,8 @@ describe('Phantom deep link — URL builders', () => {
       buildPhantomSignPayload({ session: 's', transactionB58: 't', sendOptions: { skipPreflight: true } }).send_options,
       { skipPreflight: true },
     );
-    assert.throws(() => buildPhantomSignPayload({ session: '', transactionB58: 't' }), /Session/);
-    assert.throws(() => buildPhantomSignPayload({ session: 's', transactionB58: '' }), /Transaksi/);
+    assert.throws(() => buildPhantomSignPayload({ session: '', transactionB58: 't' }), /session/);
+    assert.throws(() => buildPhantomSignPayload({ session: 's', transactionB58: '' }), /transaction/);
   });
 });
 
@@ -773,15 +773,15 @@ describe('Phantom deep link — encrypt/decrypt round-trip', () => {
     const shared = deriveSharedSecret(nacl, base58Encode(phantom.publicKey), dapp.secretKey);
     const wrong = deriveSharedSecret(nacl, base58Encode(other.publicKey), dapp.secretKey);
     const { nonceB58, payloadB58 } = encryptPhantomPayload(nacl, { public_key: DEMO_ADDR }, shared);
-    assert.throws(() => decryptPhantomResponse(nacl, payloadB58, nonceB58, wrong), /Gagal mendekripsi/);
+    assert.throws(() => decryptPhantomResponse(nacl, payloadB58, nonceB58, wrong), /Failed to decrypt/);
     // data diutak-atik satu byte
     const bytes = base58Decode(payloadB58);
     bytes[0] ^= 1;
-    assert.throws(() => decryptPhantomResponse(nacl, base58Encode(bytes), nonceB58, shared), /Gagal mendekripsi/);
+    assert.throws(() => decryptPhantomResponse(nacl, base58Encode(bytes), nonceB58, shared), /Failed to decrypt/);
     // nonce salah panjang
     assert.throws(
       () => decryptPhantomResponse(nacl, payloadB58, base58Encode(new Uint8Array(8)), shared),
-      /Nonce/,
+      /nonce/,
     );
     // base58 tidak valid
     assert.throws(() => decryptPhantomResponse(nacl, 'bukan base58!!', nonceB58, shared), /base58/);
@@ -789,9 +789,9 @@ describe('Phantom deep link — encrypt/decrypt round-trip', () => {
   it('rejects invalid keys when deriving the shared secret', (t) => {
     if (skipIfNoNacl(t)) return;
     const dapp = generateDappKeypair(nacl);
-    assert.throws(() => deriveSharedSecret(nacl, 'pendek', dapp.secretKey), /tidak valid/);
-    assert.throws(() => deriveSharedSecret(nacl, base58Encode(new Uint8Array(32)), new Uint8Array(16)), /tidak valid/);
-    assert.throws(() => deriveSharedSecret(nacl, base58Encode(new Uint8Array(32)), 'bukan-bytes'), /tidak valid/);
+    assert.throws(() => deriveSharedSecret(nacl, 'pendek', dapp.secretKey), /Invalid/);
+    assert.throws(() => deriveSharedSecret(nacl, base58Encode(new Uint8Array(32)), new Uint8Array(16)), /Invalid/);
+    assert.throws(() => deriveSharedSecret(nacl, base58Encode(new Uint8Array(32)), 'bukan-bytes'), /Invalid/);
   });
 });
 
@@ -825,7 +825,7 @@ describe('Phantom deep link — wiring di index.html dan app.js', () => {
   it('app.js memulihkan sesi deep link saat muat ulang dan memberi hint deep link bila tidak ada provider', () => {
     assert.ok(app.includes('restorePhantomSession'), 'tidak ada restorePhantomSession');
     assert.ok(app.includes('phantom.app'), 'tidak ada tautan/petunjuk phantom.app');
-    assert.ok(app.includes('Membuka aplikasi Phantom'), 'tidak ada status "Membuka aplikasi Phantom"');
+    assert.ok(app.includes('Opening the Phantom app'), 'tidak ada status "Membuka aplikasi Phantom"');
   });
 });
 
@@ -903,7 +903,7 @@ describe('Desain — tipografi, tab segmented, hero saldo', () => {
       assert.ok(btn.includes('<svg'), `tombol ${id} tidak punya ikon SVG`);
     }
   });
-  it('copyText menyimpan innerHTML supaya ikon tombol salin kembali setelah "Disalin ✓"', () => {
+  it('copyText menyimpan innerHTML supaya ikon tombol salin kembali setelah "Copied ✓"', () => {
     const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
     assert.ok(app.includes('btn.innerHTML = old'), 'copyText tidak memulihkan innerHTML tombol');
   });
@@ -959,9 +959,9 @@ describe('Networks — config & per-network behavior', () => {
     assert.equal(NETWORKS.devnet.faucetUrl, 'https://faucet.solana.com');
     assert.equal(NETWORKS.testnet.faucetUrl, 'https://faucet.solana.com');
     assert.equal(NETWORKS.mainnet.faucetUrl, null);
-    assert.ok(NETWORKS.mainnet.faucetHint.includes('Tidak ada faucet'));
+    assert.ok(NETWORKS.mainnet.faucetHint.includes('No faucet'));
     assert.ok(NETWORKS.devnet.faucetHint.includes('faucet.solana.com'));
-    assert.ok(NETWORKS.testnet.faucetHint.includes('USDC tidak tersedia'));
+    assert.ok(NETWORKS.testnet.faucetHint.includes('USDC is not available'));
   });
   it('getNetwork fallback ke devnet untuk id tidak dikenal; isValidNetworkId ketat', () => {
     assert.equal(getNetwork('mainnet').id, 'mainnet');
@@ -987,12 +987,12 @@ describe('Networks — config & per-network behavior', () => {
     assert.equal(parseBillLink(devnetUsdc, 'devnet').token, 'USDC');
     assert.equal(parseBillLink(mainnetUsdc, 'mainnet').token, 'USDC');
     assert.equal(parseBillLink(mainnetUsdc, 'mainnet').tokenMint, MAINNET_USDC_MINT);
-    assert.throws(() => parseBillLink(devnetUsdc, 'mainnet'), /tidak didukung/);
-    assert.throws(() => parseBillLink(mainnetUsdc, 'devnet'), /tidak didukung/);
+    assert.throws(() => parseBillLink(devnetUsdc, 'mainnet'), /not supported/);
+    assert.throws(() => parseBillLink(mainnetUsdc, 'devnet'), /not supported/);
   });
   it('parseBillLink: USDC ditolak di testnet (SOL-only); SOL diterima di semua jaringan', () => {
     const devnetUsdc = buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '1', token: USDC_MINT, label: 'Konekta' });
-    assert.throws(() => parseBillLink(devnetUsdc, 'testnet'), /tidak didukung/);
+    assert.throws(() => parseBillLink(devnetUsdc, 'testnet'), /not supported/);
     const sol = buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '0.5', label: 'Konekta' });
     for (const net of ['devnet', 'testnet', 'mainnet']) {
       assert.equal(parseBillLink(sol, net).token, 'SOL');
@@ -1015,7 +1015,7 @@ describe('Network filter — wiring di index.html, app.js, styles.css', () => {
     }
     assert.ok(html.includes('class="net-btn active" data-network="devnet"'), 'devnet bukan default aktif di HTML');
     assert.ok(html.includes('id="network-pill"'), 'tidak ada #network-pill');
-    assert.ok(html.includes('DEVNET · BUKAN UANG ASLI'), 'pill default bukan DEVNET · BUKAN UANG ASLI');
+    assert.ok(html.includes('DEVNET · NOT REAL MONEY'), 'pill default bukan DEVNET · BUKAN UANG ASLI');
     assert.ok(!html.includes('badge-devnet'), 'badge statis lama masih ada di header');
   });
   it('styles.css punya warna per jaringan + pill per jaringan + varian mainnet merah', () => {
@@ -1048,7 +1048,7 @@ describe('Network filter — wiring di index.html, app.js, styles.css', () => {
     assert.ok(app.includes('DEFAULT_NETWORK_ID'), 'default jaringan tidak memakai DEFAULT_NETWORK_ID');
     assert.ok(app.includes("b.addEventListener('click', () => switchNetwork(b.dataset.network))"), 'tombol filter tidak terhubung ke switchNetwork');
     assert.ok(app.includes('function renderNetwork()'), 'tidak ada renderNetwork');
-    assert.ok(app.includes('MAINNET · UANG ASLI'), 'pill mainnet tidak ada di renderNetwork');
+    assert.ok(app.includes('MAINNET · REAL MONEY'), 'pill mainnet tidak ada di renderNetwork');
   });
   it('app.js: RPC, cluster Phantom, dan Explorer mengikuti jaringan aktif', () => {
     assert.ok(app.includes('currentNetwork().rpc'), 'rpc() tidak memakai RPC jaringan aktif');
@@ -1062,8 +1062,8 @@ describe('Network filter — wiring di index.html, app.js, styles.css', () => {
     assert.ok(app.includes('function renderTokenOptions()'), 'tidak ada renderTokenOptions');
     assert.ok(app.includes('usdcOpt.disabled = !net.usdcSupported'), 'opsi USDC tidak dinonaktifkan di testnet');
     assert.ok(app.includes('net.usdcSupported'), 'loadBalances tidak memeriksa usdcSupported');
-    assert.ok(app.includes("setError($('send-error'), 'USDC tidak tersedia di Testnet — pilih SOL.')"), 'reviewSend tidak menolak USDC di testnet');
-    assert.ok(app.includes("setError($('bill-error'), 'USDC tidak tersedia di Testnet — pilih SOL.')"), 'createBill tidak menolak USDC di testnet');
+    assert.ok(app.includes("setError($('send-error'), 'USDC is not available on Testnet — choose SOL.')"), 'reviewSend tidak menolak USDC di testnet');
+    assert.ok(app.includes("setError($('bill-error'), 'USDC is not available on Testnet — choose SOL.')"), 'createBill tidak menolak USDC di testnet');
   });
   it('app.js: struk hanya tampil di jaringan tempatnya dibuat', () => {
     assert.ok(app.includes('network: state.networkId'), 'struk baru tidak menyimpan jaringan');
@@ -1073,7 +1073,7 @@ describe('Network filter — wiring di index.html, app.js, styles.css', () => {
     assert.ok(html.includes('id="send-confirm-mainnet"'), 'tidak ada panel konfirmasi ekstra mainnet');
     assert.ok(html.includes('id="btn-send-confirm-mainnet"'), 'tidak ada tombol kirim mainnet');
     assert.ok(html.includes('id="btn-send-cancel-mainnet"'), 'tidak ada tombol batal mainnet');
-    assert.ok(html.includes('Transaksi ini memakai <b>UANG ASLI</b> dan <b>tidak bisa dibatalkan</b>'), 'panel mainnet tidak memuat peringatan uang asli');
+    assert.ok(html.includes('This transaction uses <b>REAL MONEY</b> and <b>cannot be reversed</b>'), 'panel mainnet tidak memuat peringatan uang asli');
     assert.ok(app.includes('currentNetwork().isMainnet && !draft.mainnetConfirmed'), 'confirmSend tidak menggerbang kirim mainnet');
     assert.ok(app.includes('state.sendDraft.mainnetConfirmed = true'), 'tombol mainnet tidak menandai draft terkonfirmasi');
     assert.ok(app.includes("$('mcf-token').textContent"), 'panel mainnet tidak mengisi token');
@@ -1090,6 +1090,6 @@ describe('Network filter — wiring di index.html, app.js, styles.css', () => {
     assert.ok(css.includes('display: none !important'), 'aturan [hidden] tidak memakai !important');
   });
   it('service worker cache dibump ke v5 (file shell berubah)', () => {
-    assert.ok(sw.includes("CACHE_VERSION = 'konekta-v5'"), 'CACHE_VERSION bukan konekta-v5');
+    assert.ok(sw.includes("CACHE_VERSION = 'konekta-v6'"), 'CACHE_VERSION bukan konekta-v5');
   });
 });

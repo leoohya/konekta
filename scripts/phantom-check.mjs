@@ -181,7 +181,7 @@ try {
     if (!hasNacl) fail('kasus 1: window.nacl tidak ada — CDN tweetnacl gagal dimuat');
     // hint deep link tampil bila tidak ada provider ter-inject
     const hint = await page.evaluate(() => document.getElementById('wallet-hint').textContent);
-    if (!hint.includes('Phantom akan terbuka')) fail(`kasus 1: hint deep link tidak tampil: "${hint}"`);
+    if (!hint.includes('Phantom app will open')) fail(`kasus 1: hint deep link tidak tampil: "${hint}"`);
     await page.click('#btn-connect');
     await page.waitForTimeout(1200);
     const captured = await page.evaluate(() => window.__capturedPhantomUrl);
@@ -214,7 +214,7 @@ try {
       fail(`kasus 1: amplop TTL secret key salah (exp dalam ${dappSecret.exp - Date.now()} ms, harus ~10 menit)`);
     }
     const status = await page.evaluate(() => document.getElementById('phantom-status').textContent);
-    if (!status.includes('Membuka aplikasi Phantom')) fail(`kasus 1: status "Membuka aplikasi Phantom" tidak tampil: "${status}"`);
+    if (!status.includes('Opening the Phantom app')) fail(`kasus 1: status "Membuka aplikasi Phantom" tidak tampil: "${status}"`);
     console.log('kasus 1 ok: URL connect deep link benar (cluster=devnet, marker ?phantom=connect, kunci 32 byte)');
     await page.screenshot({ path: join(OUT, '8-phantom-connect.png') });
     console.log('screenshot ok: 8-phantom-connect.png');
@@ -293,7 +293,7 @@ try {
       fail(`kasus 1b: pending-send tidak tersimpan dengan benar: ${JSON.stringify(pending)}`);
     }
     const status = await page.evaluate(() => document.getElementById('phantom-status').textContent);
-    if (!status.includes('Membuka aplikasi Phantom')) fail(`kasus 1b: status Phantom tidak tampil: "${status}"`);
+    if (!status.includes('Opening the Phantom app')) fail(`kasus 1b: status Phantom tidak tampil: "${status}"`);
     console.log('kasus 1b ok: URL signAndSendTransaction benar (marker ?phantom=sign, payload terenkripsi, draft tersimpan)');
     console.log('screenshot ok: 10-phantom-sign.png');
     await ctx.close();
@@ -328,7 +328,7 @@ try {
       { timeout: 60000 },
     );
     const status = await page.evaluate(() => document.getElementById('wallet-status').textContent);
-    if (!status.includes('Terhubung (Phantom (deep link))')) {
+    if (!status.includes('Connected (Phantom (deep link))')) {
       fail(`kasus 2: status wallet bukan deep link: "${status}"`);
     }
     if (!status.includes('AVm1ww')) fail(`kasus 2: alamat demo tidak tampil di status: "${status}"`);
@@ -390,7 +390,7 @@ try {
     // Struk muncul setelah poll konfirmasi ~30 dtk (signature palsu tidak ada di chain -> Menunggu).
     // Teks status memakai huruf kecil: "Terkirim — menunggu konfirmasi on-chain".
     await page.waitForFunction(
-      () => document.getElementById('receipt-status').textContent.includes('menunggu'),
+      () => document.getElementById('receipt-status').textContent.includes('waiting'),
       undefined,
       { timeout: 90000 },
     );
@@ -398,7 +398,7 @@ try {
     // Signature ditampilkan terpotong (shortAddress 8+8): "FAKEsig1…11111111".
     if (!resultText.includes('FAKEsig1')) fail(`kasus 3: signature tidak tampil di hasil kirim: "${resultText}"`);
     const receiptStatus = await page.evaluate(() => document.getElementById('receipt-status').textContent);
-    if (!receiptStatus.includes('menunggu')) fail(`kasus 3: status struk bukan menunggu: "${receiptStatus}"`);
+    if (!receiptStatus.includes('waiting')) fail(`kasus 3: status struk bukan menunggu: "${receiptStatus}"`);
     const pendingLeft = await page.evaluate(() => localStorage.getItem('konekta:phantom:pending-send'));
     if (pendingLeft !== null) fail('kasus 3: pending-send seharusnya dihapus setelah diproses');
     console.log('kasus 3 ok: kembalian sign terdekripsi, struk tampil (Menunggu — signature simulasi memang tidak ada di chain)');
@@ -411,9 +411,9 @@ try {
     await page.goto(`http://localhost:${PORT}/?phantom=connect&errorCode=userRejected&errorMessage=User%20rejected%20the%20request`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
     const err = await page.evaluate(() => document.getElementById('wallet-error').textContent);
-    if (!err.includes('Dibatalkan di Phantom')) fail(`kasus 4: pesan penolakan tidak ramah: "${err}"`);
+    if (!err.includes('Cancelled in Phantom')) fail(`kasus 4: pesan penolakan tidak ramah: "${err}"`);
     const status = await page.evaluate(() => document.getElementById('wallet-status').textContent);
-    if (!status.includes('Belum terhubung')) fail(`kasus 4: seharusnya tetap terputus: "${status}"`);
+    if (!status.includes('Not connected')) fail(`kasus 4: seharusnya tetap terputus: "${status}"`);
     console.log('kasus 4 ok: penolakan user ditangani dengan pesan ramah, tetap terputus');
     await ctx.close();
   }
@@ -432,9 +432,9 @@ try {
     await page.goto(returnUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
     const err = await page.evaluate(() => document.getElementById('wallet-error').textContent);
-    if (!err.includes('Sesi koneksi tidak ditemukan')) fail(`kasus 5: error sesi hilang tidak jelas: "${err}"`);
+    if (!err.includes('Connection session not found')) fail(`kasus 5: error sesi hilang tidak jelas: "${err}"`);
     const status = await page.evaluate(() => document.getElementById('wallet-status').textContent);
-    if (!status.includes('Belum terhubung')) fail(`kasus 5: seharusnya tetap terputus: "${status}"`);
+    if (!status.includes('Not connected')) fail(`kasus 5: seharusnya tetap terputus: "${status}"`);
     console.log('kasus 5 ok: kembalian tanpa secret key dapp ditolak dengan pesan jelas');
     await ctx.close();
   }
@@ -475,11 +475,11 @@ try {
       { timeout: 60000 },
     );
     const status = await page.evaluate(() => document.getElementById('wallet-status').textContent);
-    if (!status.includes('Terhubung (Phantom (deep link))')) {
+    if (!status.includes('Connected (Phantom (deep link))')) {
       fail(`kasus 6: wallet tidak terhubung setelah tab dibuang: "${status}"`);
     }
     const err = await page.evaluate(() => document.getElementById('wallet-error').textContent);
-    if (err.includes('Sesi koneksi tidak ditemukan')) {
+    if (err.includes('Connection session not found')) {
       fail('kasus 6: error sesi hilang muncul padahal secret ada di localStorage');
     }
     const dappSecretLeft = await page.evaluate(() => localStorage.getItem('konekta:phantom:dapp-secret'));
@@ -495,8 +495,8 @@ try {
 
   // ------------------------------------------- kasus 7: cluster mengikuti jaringan
   for (const [net, expectedCluster, expectedPill] of [
-    ['testnet', 'testnet', 'TESTNET · BUKAN UANG ASLI'],
-    ['mainnet', 'mainnet-beta', 'MAINNET · UANG ASLI'],
+    ['testnet', 'testnet', 'TESTNET · NOT REAL MONEY'],
+    ['mainnet', 'mainnet-beta', 'MAINNET · REAL MONEY'],
   ]) {
     const { ctx, page } = await newPage();
     await page.addInitScript(() => {
