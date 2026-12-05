@@ -2,11 +2,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  USDC_MINT, SOL_DECIMALS, USDC_DECIMALS,
+  USDC_MINT, SOL_DECIMALS, USDC_DECIMALS, COINGECKO_PRICE_URL, QUOTE_TTL_MS,
   base58Decode, isValidAddress,
   validateAmount, toBaseUnits, fromBaseUnits, lamportsToSol, solToLamports, formatSol,
   isSufficientBalance,
   buildSolanaPayUrl, parseSolanaPayUrl,
+  parseIdrAmount, formatIdr, formatIdrDecimal,
+  idrToCryptoUnits, idrToCrypto,
+  quoteExpiresAt, quoteRemainingMs, isQuoteExpired, formatCountdown,
+  parseBillLink, RECEIPT_STATUSES, receiptStatusFromSignatureStatus, buildReceipt,
   shortAddress, explorerTxUrl, explorerAddressUrl, formatTime,
   extractTxSummary,
 } from '../lib/pay.js';
@@ -132,6 +136,156 @@ describe('display helpers', () => {
     assert.ok(typeof s === 'string' && s.length > 5);
     assert.equal(formatTime(0), '—');
     assert.equal(formatTime(null), '—');
+  });
+});
+
+describe('Merchant Mode — parseIdrAmount / formatIdr', () => {
+  it('accepts plain digits and Indonesian thousand separators', () => {
+    assert.deepEqual(parseIdrAmount('200000'), { ok: true, amount: '200000' });
+    assert.deepEqual(parseIdrAmount('200.000'), { ok: true, amount: '200000' });
+    assert.deepEqual(parseIdrAmount('1.000.000'), { ok: true, amount: '1000000' });
+    assert.deepEqual(parseIdrAmount('  50.000 '), { ok: true, amount: '50000' });
+  });
+  it('rejects zero, negative, decimals, commas and malformed separators', () => {
+    assert.equal(parseIdrAmount('0').ok, false);
+    assert.equal(parseIdrAmount('0.000').ok, false);
+    assert.equal(parseIdrAmount('-5000').ok, false);
+    assert.equal(parseIdrAmount('').ok, false);
+    assert.equal(parseIdrAmount('200,000').ok, false); // koma bukan pemisah ribuan di sini
+    assert.equal(parseIdrAmount('200.00').ok, false); // kelompok harus 3 digit
+    assert.equal(parseIdrAmount('200..000').ok, false);
+    assert.equal(parseIdrAmount('Rp200.000').ok, false);
+    assert.equal(parseIdrAmount('abc').ok, false);
+  });
+  it('formats Rupiah with dot separators', () => {
+    assert.equal(formatIdr('200000'), '200.000');
+    assert.equal(formatIdr('1000000'), '1.000.000');
+    assert.equal(formatIdr('500'), '500');
+    assert.equal(formatIdrDecimal('18376.11'), '18.376,11');
+    assert.equal(formatIdrDecimal('1044905'), '1.044.905');
+    assert.equal(formatIdrDecimal('18377.40'), '18.377,4');
+  });
+});
+
+describe('Merchant Mode — idrToCrypto (exact, rounded DOWN)', () => {
+  it('converts Rp200.000 to USDC at Rp18.376,11 (truncated to 6 dp)', () => {
+    assert.equal(idrToCrypto('200000', '18376.11', USDC_DECIMALS), '10.883696');
+    assert.equal(idrToCryptoUnits('200000', '18376.11', USDC_DECIMALS), 10883696n);
+  });
+  it('converts Rp1.000.000 to SOL at Rp1.044.905 (truncated to 9 dp)', () => {
+    assert.equal(idrToCrypto('1000000', '1044905', SOL_DECIMALS), '0.957024801');
+  });
+  it('is exact when the division has no remainder', () => {
+    assert.equal(idrToCrypto('100000', '20000', USDC_DECIMALS), '5');
+  });
+  it('handles small bills below one unit of rate', () => {
+    assert.equal(idrToCrypto('5000', '18376.11', USDC_DECIMALS), '0.272092');
+  });
+  it('never rounds UP — buyer never pays more than the bill value', () => {
+    // float value is 10.88369627... — truncation keeps 10.883696, rounding would give 10.883697
+    assert.notEqual(idrToCrypto('200000', '18376.11', USDC_DECIMALS), '10.883697');
+  });
+  it('rejects invalid Rupiah and invalid/zero rates', () => {
+    assert.throws(() => idrToCrypto('0', '18376.11', USDC_DECIMALS), /Rupiah/);
+    assert.throws(() => idrToCrypto('abc', '18376.11', USDC_DECIMALS), /Rupiah/);
+    assert.throws(() => idrToCrypto('200000', '0', USDC_DECIMALS), /Kurs/);
+    assert.throws(() => idrToCrypto('200000', '-5', USDC_DECIMALS), /Kurs/);
+    assert.throws(() => idrToCrypto('200000', 'n/a', USDC_DECIMALS), /Kurs/);
+  });
+});
+
+describe('Merchant Mode — quote lock (60 s)', () => {
+  it('locks for exactly 60.000 ms', () => {
+    assert.equal(QUOTE_TTL_MS, 60_000);
+    assert.equal(quoteExpiresAt(1_000_000), 1_060_000);
+  });
+  it('reports remaining time and expiry', () => {
+    assert.equal(quoteRemainingMs(1_060_000, 1_001_600), 58_400);
+    assert.equal(quoteRemainingMs(1_060_000, 1_060_000), 0);
+    assert.equal(quoteRemainingMs(1_060_000, 1_070_000), 0); // never negative
+    assert.equal(isQuoteExpired(1_060_000, 1_059_999), false);
+    assert.equal(isQuoteExpired(1_060_000, 1_060_000), true);
+    assert.equal(isQuoteExpired(1_060_000, 1_060_001), true);
+  });
+  it('formats the countdown in seconds (rounded up — the clock shows 59 until 58.0)', () => {
+    assert.equal(formatCountdown(58_400), '59 dtk');
+    assert.equal(formatCountdown(58_000), '58 dtk');
+    assert.equal(formatCountdown(59_001), '60 dtk');
+    assert.equal(formatCountdown(0), '0 dtk');
+    assert.equal(formatCountdown(-100), '0 dtk');
+  });
+  it('uses the public CoinGecko endpoint with no key', () => {
+    assert.ok(COINGECKO_PRICE_URL.startsWith('https://api.coingecko.com/api/v3/simple/price'));
+    assert.ok(COINGECKO_PRICE_URL.includes('ids=solana,usd-coin'));
+    assert.ok(COINGECKO_PRICE_URL.includes('vs_currencies=idr,usd'));
+    assert.ok(!COINGECKO_PRICE_URL.includes('key') && !COINGECKO_PRICE_URL.includes('api_key'));
+  });
+});
+
+describe('Pay from bill link — parseBillLink', () => {
+  it('parses a USDC bill link into payable fields', () => {
+    const url = buildSolanaPayUrl({
+      recipient: DEMO_ADDR, amount: '10.883696', token: USDC_MINT, label: 'Konekta', message: 'Kopi susu',
+    });
+    const b = parseBillLink(url);
+    assert.equal(b.recipient, DEMO_ADDR);
+    assert.equal(b.amount, '10.883696');
+    assert.equal(b.token, 'USDC');
+    assert.equal(b.tokenMint, USDC_MINT);
+    assert.equal(b.label, 'Konekta');
+    assert.equal(b.message, 'Kopi susu');
+  });
+  it('parses a SOL bill link (no spl-token)', () => {
+    const b = parseBillLink(buildSolanaPayUrl({ recipient: DEMO_ADDR, amount: '0.5', label: 'Konekta' }));
+    assert.equal(b.token, 'SOL');
+    assert.equal(b.tokenMint, null);
+    assert.equal(b.amount, '0.5');
+  });
+  it('rejects links without an amount, with zero, or with an unsupported token', () => {
+    assert.throws(() => parseBillLink(buildSolanaPayUrl({ recipient: DEMO_ADDR, label: 'Konekta' })), /jumlah/);
+    assert.throws(() => parseBillLink(`solana:${DEMO_ADDR}?amount=0`), /lebih dari 0/);
+    const otherMint = 'So11111111111111111111111111111111111111112'; // wSOL mint — not supported here
+    assert.throws(
+      () => parseBillLink(`solana:${DEMO_ADDR}?amount=1&spl-token=${otherMint}`),
+      /tidak didukung/,
+    );
+    assert.throws(() => parseBillLink('https://example.com/pay'), /solana:/);
+    assert.throws(() => parseBillLink('solana:alamat-salah?amount=1'), /penerima/);
+  });
+});
+
+describe('Receipt — status mapping & buildReceipt', () => {
+  it('maps getSignatureStatuses entries to receipt status', () => {
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'confirmed', err: null }), 'lunas');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'finalized', err: null }), 'lunas');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'processed', err: null }), 'menunggu');
+    assert.equal(receiptStatusFromSignatureStatus(null), 'menunggu'); // not found yet
+    assert.equal(receiptStatusFromSignatureStatus(undefined), 'menunggu');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'x'] } }), 'gagal');
+    assert.equal(receiptStatusFromSignatureStatus({ confirmationStatus: null, err: 'x' }), 'gagal');
+  });
+  it('builds a valid receipt object', () => {
+    const r = buildReceipt({
+      signature: 'sigABC123', amount: '10.883696', token: 'USDC',
+      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'lunas', time: 1796480591,
+    });
+    assert.deepEqual(r, {
+      signature: 'sigABC123', amount: '10.883696', token: 'USDC',
+      recipient: DEMO_ADDR, note: 'Kopi susu', status: 'lunas', time: 1796480591,
+    });
+    assert.ok(RECEIPT_STATUSES.includes('lunas') && RECEIPT_STATUSES.includes('menunggu') && RECEIPT_STATUSES.includes('gagal'));
+  });
+  it('rejects malformed receipts', () => {
+    const base = {
+      signature: 'sigABC123', amount: '1', token: 'SOL',
+      recipient: DEMO_ADDR, note: '', status: 'lunas', time: 1796480591,
+    };
+    assert.throws(() => buildReceipt({ ...base, signature: '' }), /Signature/);
+    assert.throws(() => buildReceipt({ ...base, token: 'BTC' }), /Token/);
+    assert.throws(() => buildReceipt({ ...base, recipient: 'salah' }), /penerima/);
+    assert.throws(() => buildReceipt({ ...base, status: 'pending' }), /Status/);
+    assert.throws(() => buildReceipt({ ...base, time: 0 }), /Waktu/);
+    assert.throws(() => buildReceipt(null), /tidak valid/);
   });
 });
 

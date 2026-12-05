@@ -3,9 +3,12 @@
 // Sending needs @solana/web3.js (CDN) to build the transaction; the user's own
 // wallet (Phantom/Solflare) signs it. This app never sees or stores a key.
 import {
-  DEVNET_RPC, USDC_MINT, USDC_DECIMALS, SOL_DECIMALS,
+  DEVNET_RPC, USDC_MINT, USDC_DECIMALS, SOL_DECIMALS, COINGECKO_PRICE_URL,
   isValidAddress, validateAmount, toBaseUnits, fromBaseUnits, lamportsToSol, formatSol,
-  isSufficientBalance, buildSolanaPayUrl, shortAddress,
+  isSufficientBalance, buildSolanaPayUrl, parseBillLink, shortAddress,
+  parseIdrAmount, formatIdrDecimal, idrToCrypto,
+  quoteExpiresAt, quoteRemainingMs, isQuoteExpired, formatCountdown,
+  receiptStatusFromSignatureStatus, buildReceipt,
   explorerTxUrl, explorerAddressUrl, formatTime, extractTxSummary,
 } from './lib/pay.js';
 
@@ -29,7 +32,21 @@ const state = {
   usdcKnown: false,
   history: [],
   sendDraft: null,
+  rates: null,          // { solIdr, solUsd, usdcIdr, usdcUsd, fetchedAt } | null (CoinGecko, publik, tanpa key)
+  ratesError: false,
+  quote: null,          // { idr, token, cryptoAmount, rate, expiresAt, url, note } | null
+  quoteTimer: null,     // interval id untuk hitung mundur
+  billToPay: null,      // tagihan hasil parse link (Kirim tab)
+  billNote: '',         // catatan tagihan yang sedang dibayar -> masuk struk
+  receipts: [],         // struk pembayaran (localStorage)
 };
+
+const RECEIPTS_KEY = 'konekta:receipts:v1';
+const PRICE_REFRESH_MS = 60_000;
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 
 // ------------------------------------------------------------ RPC (fetch) --
 async function rpc(method, params = []) {
@@ -120,6 +137,8 @@ function disconnectWallet() {
   try { state.provider && state.provider.disconnect && state.provider.disconnect(); } catch { /* abaikan */ }
   state.provider = null; state.connected = false; state.providerName = '';
   state.address = null; state.solLamports = null; state.usdcRaw = null; state.usdcKnown = false; state.history = [];
+  clearQuote();
+  state.billToPay = null; state.billNote = '';
   $('wallet-hint').textContent = 'Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.';
   renderWallet(); renderBalances(); renderHistory(); renderReceive();
 }
@@ -156,6 +175,8 @@ function renderWallet() {
   $('btn-connect').disabled = state.connected;
   show($('send-needs-wallet'), !state.connected);
   show($('send-form'), state.connected);
+  show($('merchant-needs-wallet'), !state.connected);
+  show($('merchant-form'), state.connected);
 }
 
 // ------------------------------------------------------------ balances -----
@@ -205,6 +226,60 @@ async function loadBalances() {
 function renderSendHint() {
   const hint = $('send-balance-hint');
   if (state.solLamports !== null) hint.textContent = `(saldo ${formatSol(state.solLamports)})`;
+}
+
+// ------------------------------------------------------------ harga live ---
+// Kurs dari endpoint PUBLIK CoinGecko — tanpa API key, tanpa akun.
+// Bila gagal (offline / rate limit), tampilkan "harga tidak tersedia" —
+// aplikasi TIDAK PERNAH mengarang harga.
+async function fetchRates() {
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(COINGECKO_PRICE_URL);
+      if (res.status === 429 || res.status >= 500) {
+        lastError = new Error(`CoinGecko sibuk (HTTP ${res.status}).`);
+        await sleep(800 * (attempt + 1));
+        continue;
+      }
+      if (!res.ok) throw new Error(`CoinGecko gagal (HTTP ${res.status}).`);
+      const data = await res.json();
+      const sol = data && data.solana;
+      const usdc = data && data['usd-coin'];
+      if (!sol || typeof sol.idr !== 'number' || typeof sol.usd !== 'number'
+        || !usdc || typeof usdc.idr !== 'number' || typeof usdc.usd !== 'number') {
+        throw new Error('Format harga CoinGecko tidak dikenal.');
+      }
+      state.rates = { solIdr: sol.idr, solUsd: sol.usd, usdcIdr: usdc.idr, usdcUsd: usdc.usd, fetchedAt: Date.now() };
+      state.ratesError = false;
+      renderPrice();
+      return true;
+    } catch (e) {
+      lastError = e;
+      if (attempt < 2) await sleep(800 * (attempt + 1));
+    }
+  }
+  state.ratesError = true;
+  renderPrice();
+  return false;
+}
+
+function renderPrice() {
+  const values = $('price-values');
+  const updated = $('price-updated');
+  if (state.rates) {
+    const idr = state.rates.solIdr.toLocaleString('id-ID');
+    const usd = state.rates.solUsd.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    values.textContent = `Rp${idr} / $${usd}`;
+    updated.textContent = `Diperbarui ${new Date(state.rates.fetchedAt).toLocaleTimeString('id-ID')} · Data by CoinGecko`;
+    setError($('price-error'), null);
+  } else {
+    values.textContent = 'harga tidak tersedia';
+    updated.textContent = 'Data by CoinGecko';
+    if (state.ratesError) {
+      setError($('price-error'), 'Gagal mengambil harga dari CoinGecko — periksa koneksi internet, lalu ketuk "↻ Harga".');
+    }
+  }
 }
 
 // ------------------------------------------------------------ history ------
@@ -289,6 +364,108 @@ function renderHistory() {
   }).join('');
 }
 
+// ------------------------------------------------------------ struk --------
+function loadReceipts() {
+  try {
+    const raw = localStorage.getItem(RECEIPTS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    state.receipts = Array.isArray(arr)
+      ? arr.filter((r) => r && typeof r.signature === 'string').slice(0, 20)
+      : [];
+  } catch {
+    state.receipts = [];
+  }
+}
+
+function persistReceipts() {
+  try {
+    localStorage.setItem(RECEIPTS_KEY, JSON.stringify(state.receipts));
+  } catch {
+    // penyimpanan penuh/diblokir — struk tetap tampil di layar sesi ini
+  }
+}
+
+function saveReceipt(receipt) {
+  state.receipts = [receipt, ...state.receipts.filter((r) => r.signature !== receipt.signature)].slice(0, 20);
+  persistReceipts();
+  renderReceipts();
+}
+
+function updateReceiptStatus(signature, status) {
+  const r = state.receipts.find((x) => x.signature === signature);
+  if (!r) return;
+  r.status = status;
+  persistReceipts();
+  renderReceipts();
+}
+
+function renderReceipts() {
+  const list = $('receipt-list');
+  const empty = $('receipt-empty');
+  if (!state.receipts.length) {
+    show(empty, true);
+    show(list, false);
+    return;
+  }
+  show(empty, false);
+  show(list, true);
+  list.innerHTML = state.receipts.map((r) => {
+    const pill = r.status === 'lunas'
+      ? '<span class="pill ok">Lunas</span>'
+      : r.status === 'gagal'
+        ? '<span class="pill bad">Gagal</span>'
+        : '<span class="pill warn">Menunggu</span>';
+    const recheck = r.status === 'menunggu'
+      ? `<button class="btn small" type="button" data-recheck="${r.signature}">Periksa status</button>`
+      : '';
+    const note = r.note ? ` · ${escapeHtml(r.note)}` : '';
+    return `<li>
+      <div class="h-top"><span><strong>Struk</strong> ${pill}</span><span class="h-amount out">−${escapeHtml(r.amount)} ${r.token}</span></div>
+      <div class="h-meta"><span>${formatTime(r.time)}${note}</span>
+      <a href="${explorerTxUrl(r.signature)}" target="_blank" rel="noopener">${shortAddress(r.signature, 6, 6)} ↗</a></div>
+      <div class="h-meta"><span>Ke: ${shortAddress(r.recipient, 6, 6)}</span>${recheck}</div>
+    </li>`;
+  }).join('');
+}
+
+/** Poll getSignatureStatuses sampai terkonfirmasi/finalized, gagal, atau timeout. */
+async function pollConfirmation(signature, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await rpc('getSignatureStatuses', [[signature]]);
+      const info = res && res.value ? res.value[0] : null;
+      const status = receiptStatusFromSignatureStatus(info === undefined ? null : info);
+      if (status !== 'menunggu') return status;
+    } catch {
+      // RPC gagal sesaat — coba lagi sampai timeout
+    }
+    await sleep(3000);
+  }
+  return 'menunggu';
+}
+
+function renderSendReceipt(receipt) {
+  const statusEl = $('receipt-status');
+  if (receipt.status === 'lunas') {
+    statusEl.textContent = '✓ Lunas — terkonfirmasi on-chain';
+    statusEl.className = 'receipt-status ok';
+  } else if (receipt.status === 'gagal') {
+    statusEl.textContent = '✗ Gagal — transaksi ditolak jaringan';
+    statusEl.className = 'receipt-status bad';
+  } else {
+    statusEl.textContent = 'Terkirim — menunggu konfirmasi on-chain';
+    statusEl.className = 'receipt-status warn';
+  }
+  $('rc-amount').textContent = `${receipt.amount} ${receipt.token}`;
+  $('rc-to').textContent = receipt.recipient;
+  $('rc-note').textContent = receipt.note || '—';
+  $('rc-time').textContent = formatTime(receipt.time);
+  $('rc-sig').textContent = shortAddress(receipt.signature, 10, 10);
+  $('rc-link').href = explorerTxUrl(receipt.signature);
+  show($('send-receipt'), true);
+}
+
 // ------------------------------------------------------------ receive ------
 function currentPayUrl() {
   if (!state.address) return '';
@@ -322,6 +499,136 @@ function renderReceive() {
   } else if (url) {
     show($('qr-note'), true);
   }
+}
+
+// ------------------------------------------------------------ merchant -----
+function stopQuoteTimer() {
+  if (state.quoteTimer !== null) {
+    clearInterval(state.quoteTimer);
+    state.quoteTimer = null;
+  }
+}
+
+function clearQuote() {
+  stopQuoteTimer();
+  state.quote = null;
+  show($('bill-quote'), false);
+  $('bill-status').textContent = '';
+}
+
+function renderQuote() {
+  const q = state.quote;
+  show($('bill-quote'), !!q);
+  if (!q) return;
+  $('bill-crypto').textContent = `${q.cryptoAmount} ${q.token}`;
+  $('bill-rate').textContent = `Rate terkunci Rp${formatIdrDecimal(q.rate)}/${q.token} · ${formatCountdown(quoteRemainingMs(q.expiresAt, Date.now()))} lagi`;
+  $('bill-url').value = q.url;
+  const qrEl = $('bill-qr');
+  qrEl.innerHTML = '';
+  if (window.QRCode) {
+    // eslint-disable-next-line no-new
+    new window.QRCode(qrEl, { text: q.url, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
+  }
+}
+
+function startQuoteTimer() {
+  stopQuoteTimer();
+  state.quoteTimer = setInterval(async () => {
+    const q = state.quote;
+    if (!q) { stopQuoteTimer(); return; }
+    if (isQuoteExpired(q.expiresAt, Date.now())) {
+      // rate kedaluwarsa — quote ulang otomatis dari kurs terbaru
+      stopQuoteTimer();
+      $('bill-status').textContent = 'Rate kedaluwarsa — memperbarui dari CoinGecko…';
+      const ok = await fetchRates();
+      if (!ok) {
+        clearQuote();
+        setError($('bill-error'), 'Rate kedaluwarsa dan gagal diperbarui dari CoinGecko — buat tagihan baru.');
+        return;
+      }
+      buildQuote(q.idr, q.token, q.note);
+      return;
+    }
+    $('bill-rate').textContent = `Rate terkunci Rp${formatIdrDecimal(q.rate)}/${q.token} · ${formatCountdown(quoteRemainingMs(q.expiresAt, Date.now()))} lagi`;
+  }, 1000);
+}
+
+function buildQuote(idrAmount, token, note) {
+  const rate = token === 'USDC' ? state.rates.usdcIdr : state.rates.solIdr;
+  const decimals = token === 'USDC' ? USDC_DECIMALS : SOL_DECIMALS;
+  const crypto = idrToCrypto(idrAmount, String(rate), decimals);
+  const url = buildSolanaPayUrl({
+    recipient: state.address,
+    amount: crypto,
+    token: token === 'USDC' ? USDC_MINT : undefined,
+    label: 'Konekta',
+    message: note || undefined,
+  });
+  state.quote = {
+    idr: idrAmount, token, cryptoAmount: crypto,
+    rate: String(rate), expiresAt: quoteExpiresAt(Date.now()), url, note,
+  };
+  $('bill-status').textContent = '';
+  renderQuote();
+  startQuoteTimer();
+}
+
+async function createBill() {
+  setError($('bill-error'), null);
+  if (!state.connected) {
+    setError($('bill-error'), 'Hubungkan wallet dulu — tagihan dibayar ke alamat wallet kamu.');
+    return;
+  }
+  const parsed = parseIdrAmount($('bill-idr').value);
+  if (!parsed.ok) { setError($('bill-error'), parsed.error); return; }
+  const token = $('bill-token').value;
+  const note = $('bill-note').value.trim();
+  // kurs segar: pakai yang ada bila masih < 60 dtk, kalau tidak ambil baru
+  if (!state.rates || Date.now() - state.rates.fetchedAt > PRICE_REFRESH_MS) {
+    $('bill-status').textContent = 'Mengambil kurs CoinGecko…';
+    const ok = await fetchRates();
+    if (!ok) {
+      $('bill-status').textContent = '';
+      setError($('bill-error'), 'Gagal mengambil kurs CoinGecko — periksa koneksi, lalu coba lagi.');
+      return;
+    }
+  }
+  buildQuote(parsed.amount, token, note);
+}
+
+// ------------------------------------------------------- bayar dari link --
+function parseBillLinkUI() {
+  setError($('paylink-error'), null);
+  show($('bill-details'), false);
+  state.billToPay = null;
+  let bill;
+  try {
+    bill = parseBillLink($('bill-link').value.trim());
+  } catch (e) {
+    setError($('paylink-error'), e.message);
+    return;
+  }
+  state.billToPay = bill;
+  $('bd-amount').textContent = `${bill.amount} ${bill.token}`;
+  $('bd-to').textContent = bill.recipient;
+  $('bd-label').textContent = bill.label || '—';
+  $('bd-message').textContent = bill.message || '—';
+  show($('bill-details'), true);
+}
+
+function payBill() {
+  const bill = state.billToPay;
+  if (!bill) return;
+  if (bill.recipient === state.address) {
+    setError($('paylink-error'), 'Tagihan ini ditujukan ke alamat kamu sendiri.');
+    return;
+  }
+  $('send-token').value = bill.token;
+  $('send-to').value = bill.recipient;
+  $('send-amount').value = bill.amount;
+  state.billNote = bill.message || '';
+  show($('bill-details'), false);
+  reviewSend();
 }
 
 // ------------------------------------------------------------ send ---------
@@ -379,6 +686,7 @@ async function confirmSend() {
   btn.textContent = 'Mengirim…';
   setError($('send-error'), null);
   show($('send-result'), false);
+  show($('send-receipt'), false);
   try {
     const sig = await doSend(draft);
     show($('send-confirm'), false);
@@ -389,6 +697,29 @@ async function confirmSend() {
     show($('send-result'), true);
     $('send-to').value = '';
     $('send-amount').value = '';
+    // Struk: doSend sudah menunggu konfirmasi sampai ~30 dtk; cek sekali lagi
+    // lalu poll sampai total ~60 dtk. "Sent ≠ paid" — lunas hanya bila
+    // signature terkonfirmasi on-chain.
+    let status = 'menunggu';
+    try {
+      const res = await rpc('getSignatureStatuses', [[sig]]);
+      status = receiptStatusFromSignatureStatus(res && res.value ? res.value[0] : null);
+    } catch {
+      status = 'menunggu';
+    }
+    if (status === 'menunggu') status = await pollConfirmation(sig, 30_000);
+    const receipt = buildReceipt({
+      signature: sig,
+      amount: draft.amountStr,
+      token: draft.token,
+      recipient: draft.to,
+      note: state.billNote || '',
+      status,
+      time: Math.floor(Date.now() / 1000),
+    });
+    state.billNote = '';
+    saveReceipt(receipt);
+    renderSendReceipt(receipt);
     await Promise.all([loadBalances(), loadHistory()]);
   } catch (e) {
     setError($('send-error'), `Gagal mengirim: ${friendlyWalletError(e)}`);
@@ -482,6 +813,25 @@ function init() {
   $('btn-send-cancel').addEventListener('click', () => { show($('send-confirm'), false); state.sendDraft = null; });
   $('btn-copy-address').addEventListener('click', (e) => copyText(state.address || '', e.currentTarget));
   $('btn-copy-url').addEventListener('click', (e) => copyText($('recv-url').value, e.currentTarget));
+  $('btn-price-refresh').addEventListener('click', fetchRates);
+  $('btn-bill-create').addEventListener('click', createBill);
+  $('btn-bill-requote').addEventListener('click', createBill);
+  $('btn-copy-bill-url').addEventListener('click', (e) => copyText($('bill-url').value, e.currentTarget));
+  $('btn-bill-parse').addEventListener('click', parseBillLinkUI);
+  $('btn-bill-pay').addEventListener('click', payBill);
+  ['bill-idr', 'bill-token', 'bill-note'].forEach((id) => {
+    $(id).addEventListener('input', clearQuote);
+    $(id).addEventListener('change', clearQuote);
+  });
+  $('receipt-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-recheck]');
+    if (!btn) return;
+    const sig = btn.dataset.recheck;
+    btn.disabled = true;
+    btn.textContent = 'Memeriksa…';
+    const status = await pollConfirmation(sig, 30_000);
+    updateReceiptStatus(sig, status);
+  });
   ['recv-amount', 'recv-token', 'recv-label', 'recv-message'].forEach((id) => {
     $(id).addEventListener('input', renderReceive);
     $(id).addEventListener('change', renderReceive);
@@ -504,6 +854,11 @@ function init() {
   renderWallet();
   renderHistory();
   renderReceive();
+  loadReceipts();
+  renderReceipts();
+  // harga SOL live (CoinGecko publik, tanpa key) + refresh otomatis tiap 60 dtk
+  fetchRates();
+  setInterval(fetchRates, PRICE_REFRESH_MS);
 }
 
 init();

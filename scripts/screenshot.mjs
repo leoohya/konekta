@@ -1,11 +1,18 @@
 // Konekta — honest screenshots with Playwright's headless Chromium.
 //
-// Serves the app dir on a local port, then takes four real renders of the
+// Serves the app dir on a local port, then takes six real renders of the
 // app's own code (mobile viewport 390x844):
 //   1-home.png     Saldo tab, read-only mode with a real devnet address
 //   2-kirim.png    Kirim tab, form filled + confirmation panel
 //   3-terima.png   Terima tab, QR Solana Pay for a real devnet address
 //   4-riwayat.png  Riwayat tab, real devnet history for that address
+//   5-merchant.png Merchant tab, real bill: Rp200.000 -> USDC at the live
+//                  CoinGecko rate, 60 s quote lock + QR
+//   6-struk.png    Riwayat tab, receipts section: a receipt built from a
+//                  REAL devnet transaction of the demo address in which SOL
+//                  left the wallet and arrived in another wallet (see
+//                  below — the app did not send it; the receipt rendering
+//                  code and all data are real, and BUILD.md says so)
 // No mockups, no edits. Any console error or page error fails the run.
 //
 // Network note: this VM reaches the internet only through an authenticated
@@ -119,8 +126,9 @@ try {
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   // Respons HTTP yang gagal dicatat beserta URL-nya. 429 dari RPC devnet
-  // (batas laju bersama) dimaafkan — aplikasi me-retry dan UI akhirnya
-  // menampilkan data asli; kegagalan lain (mis. CDN) tetap menggagalkan run.
+  // dan CoinGecko (batas laju bersama) dimaafkan — aplikasi me-retry dan UI
+  // akhirnya menampilkan data asli; kegagalan lain (mis. CDN) tetap
+  // menggagalkan run.
   page.on('response', (r) => {
     if (r.status() >= 400) badResponses.push({ url: r.url(), status: r.status() });
   });
@@ -196,6 +204,112 @@ try {
   }
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(OUT, '4-riwayat.png') });
+  await page.waitForTimeout(5000); // beri jeda agar tidak menabrak batas laju RPC
+
+  // 5 — Merchant (live CoinGecko rate + 60 s quote lock + QR)
+  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+  await page.click('#btn-connect');
+  await page.waitForFunction(
+    () => document.getElementById('merchant-form').hidden === false,
+    { timeout: 30000 },
+  );
+  await page.click('[data-tab="merchant"]');
+  await page.fill('#bill-idr', '200000');
+  await page.fill('#bill-note', 'Kopi susu');
+  await page.click('#btn-bill-create');
+  await page.waitForFunction(
+    () => document.getElementById('bill-quote').hidden === false
+      && document.querySelector('#bill-qr img, #bill-qr canvas, #bill-qr table') !== null
+      && /Rate terkunci/.test(document.getElementById('bill-rate').textContent),
+    { timeout: 30000 },
+  );
+  await page.waitForTimeout(400);
+  await page.locator('#bill-quote').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(OUT, '5-merchant.png') });
+  await page.waitForTimeout(5000); // beri jeda agar tidak menabrak batas laju RPC
+
+  // 6 — Struk (receipt list, seeded from a REAL devnet transaction of the
+  // demo address in which SOL actually left the wallet and arrived in
+  // another wallet — amount = what the recipient received, fee excluded.
+  // The app itself did not send this payment; the receipt rendering code
+  // and all data are real, and BUILD.md says so plainly)
+  const seed = await page.evaluate(async (addr) => {
+    async function rpc(method, params) {
+      // RPC devnet dari IP egress bersama kena 429 berat — retry lebih sabar
+      for (let a = 0; a < 6; a++) {
+        try {
+          const res = await fetch('https://api.devnet.solana.com', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+          });
+          if (res.status === 429 || res.status >= 500) {
+            await new Promise((r) => setTimeout(r, 1000 * 2 ** a));
+            continue;
+          }
+          const data = await res.json();
+          if (data.error) throw new Error(data.error.message);
+          return data.result;
+        } catch (e) {
+          if (a === 5) throw e;
+          await new Promise((r) => setTimeout(r, 1000 * 2 ** a));
+        }
+      }
+      throw new Error('RPC sibuk');
+    }
+    const sigs = await rpc('getSignaturesForAddress', [addr, { limit: 25 }]);
+    for (const s of sigs) {
+      if (s.err) continue;
+      await new Promise((r) => setTimeout(r, 200));
+      const tx = await rpc('getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
+      if (!tx || tx.meta.err) continue;
+      const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : k.pubkey));
+      const idx = keys.indexOf(addr);
+      if (idx < 0) continue;
+      const deltaOut = tx.meta.preBalances[idx] - tx.meta.postBalances[idx];
+      if (deltaOut <= 5000) continue; // hanya fee, bukan pengiriman
+      // penerima = akun yang SOL-nya bertambah (di luar fee payer)
+      let receiver = null;
+      for (let i = 0; i < keys.length; i++) {
+        if (i === idx) continue;
+        const gain = tx.meta.postBalances[i] - tx.meta.preBalances[i];
+        if (gain > 0) { receiver = { key: keys[i], gain }; break; }
+      }
+      if (!receiver) continue;
+      const whole = Math.floor(receiver.gain / 1e9);
+      const frac = String(receiver.gain % 1e9).padStart(9, '0').replace(/0+$/, '');
+      const amount = frac ? `${whole}.${frac}` : String(whole);
+      const st = await rpc('getSignatureStatuses', [[s.signature]]);
+      const status = st && st.value && st.value[0] && !st.value[0].err
+        && (st.value[0].confirmationStatus === 'confirmed' || st.value[0].confirmationStatus === 'finalized')
+        ? 'lunas' : 'menunggu';
+      return {
+        signature: s.signature,
+        amount,
+        token: 'SOL',
+        recipient: receiver.key,
+        note: '',
+        status,
+        time: tx.blockTime || Math.floor(Date.now() / 1000),
+      };
+    }
+    return null;
+  }, DEMO_ADDR);
+  if (!seed) throw new Error('tidak menemukan pengiriman SOL dari alamat demo dalam 25 transaksi terakhir');
+  await page.evaluate((receipt) => {
+    localStorage.setItem('konekta:receipts:v1', JSON.stringify([receipt]));
+  }, seed);
+  await page.goto(`http://localhost:${PORT}/?alamat=${DEMO_ADDR}`, { waitUntil: 'networkidle' });
+  await page.click('[data-tab="riwayat"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll('#receipt-list li').length > 0,
+    { timeout: 30000 },
+  );
+  await page.waitForTimeout(400);
+  await page.locator('#receipt-list').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(OUT, '6-struk.png') });
 } finally {
   await browser.close();
   server.close();
@@ -208,7 +322,8 @@ if (errors.length) {
   process.exit(1);
 }
 const fatalResponses = badResponses.filter(
-  (r) => !(r.status === 429 && r.url.includes('api.devnet.solana.com')),
+  (r) => !((r.status === 429 && r.url.includes('api.devnet.solana.com'))
+    || (r.status === 429 && r.url.includes('api.coingecko.com'))),
 );
 if (fatalResponses.length) {
   console.error('FAILED RESPONSES:');
@@ -216,4 +331,4 @@ if (fatalResponses.length) {
   process.exit(1);
 }
 const rpc429 = badResponses.filter((r) => r.status === 429).length;
-console.log(`screenshots ok: 4/4, 0 page errors${rpc429 ? ` (${rpc429} respons 429 dari RPC devnet, di-retry dan pulih)` : ''}`);
+console.log(`screenshots ok: 6/6, 0 page errors${rpc429 ? ` (${rpc429} respons 429 dari RPC devnet / CoinGecko, di-retry dan pulih)` : ''}`);

@@ -58,12 +58,67 @@ node scripts/screenshot.mjs
 
 - Sweep secret: bersih — tidak ada private key, seed phrase, API key, atau wallet mainnet di proyek (satu-satunya kemunculan kata "secret" adalah komentar "Nothing here touches … any secret").
 - Deterministik: file statis tanpa build step; dua run `sha256sum` atas 6 file utama hasilnya identik.
-- Tidak ada deploy/publish: tidak ada repo GitHub, tidak ada Pages. Parent menunjukkan ke user dulu.
+- Tidak ada deploy/publish: tidak ada repo GitHub, tidak ada Pages. Parent menunjukkan ke user dulu. *(Catatan 5 Des 21:48 WIB: parent kemudian men-deploy aplikasi ini ke GitHub Pages sebagai `solana-pay-demo`, lalu mengganti nama menjadi `konekta` — repo https://github.com/leoohya/konekta, demo https://leoohya.github.io/konekta/. Upgrade Merchant Mode ini belum di-push/di-deploy — parent yang mem-publish.)*
 
 ## Yang belum selesai / batasan
 
 - **Belum diuji dengan wallet sungguhan**: alur connect + kirim hanya diuji dengan mock provider di Playwright (form, validasi, panel konfirmasi). Pengiriman transaksi nyata (sign di Phantom/Solflare) belum dicoba — user harus mencobanya sendiri di devnet dengan wallet-nya.
 - **Mode hanya-baca tidak bisa mengirim** (by design).
 - **USDC devnet**: saldo USDC alamat demo = 0; alur kirim USDC (buat ATA + TransferChecked) sudah ditulis tapi belum diuji end-to-end di devnet (butuh USDC devnet di wallet penguji).
-- **QR belum di-decode mesin**: QR terverifikasi tampil + URL yang sama ditampilkan verbatim di bawahnya; URL builder-nya tercover 23 test. Decode QR dari gambar belum dilakukan.
+- **QR belum di-decode mesin**: QR terverifikasi tampil + URL yang sama ditampilkan verbatim di bawahnya; URL builder-nya tercover test (sekarang 42 test). Decode QR dari gambar belum dilakukan.
 - RPC devnet publik bisa lambat/rate-limit (429) saat dipakai dari IP bersama — aplikasi sudah me-retry, tapi pengguna di jaringan ramai tetap bisa melihat muat ulang sesekali.
+
+---
+
+## Upgrade Merchant Mode (SettleScan-style) — 5 Des 2026 ~22:00 WIB
+
+Dibangun atas persetujuan user ("ya buatkan", 5 Des 21:56 WIB) setelah user mengirim video demo SettleScan ("Sent ≠ paid", Merchant Mode + rate lock CoinGecko + struk digital). Tetap devnet saja, tanpa backend, tanpa API key.
+
+### Yang ditambah
+
+| Fitur | Implementasi |
+|---|---|
+| Tab **Merchant** (tab ke-5) | Isi tagihan Rupiah + catatan + pilih USDC/SOL → "Buat Tagihan & Kunci Rate" → QR + URL Solana Pay (`solana:<wallet>?amount=…&spl-token=<mint USDC devnet>&label=Konekta&message=<catatan>`) + tombol "Salin link" + "Perbarui rate". Penerima = wallet yang terhubung. |
+| Kurs live CoinGecko | Endpoint publik `api.coingecko.com/api/v3/simple/price?ids=solana,usd-coin&vs_currencies=idr,usd`, fetch langsung dari browser, **tanpa API key** (tidak ada key di repo mana pun). Atribusi "Data by CoinGecko" di semua tempat yang menampilkan kurs. |
+| Kunci rate 60 detik | Quote dihitung dari kurs saat dibuat, hitung mundur terlihat ("Rate terkunci Rp18.377,06/USDC · 60 dtk lagi"), lalu re-quote otomatis dari kurs terbaru. Bila re-quote gagal (CoinGecko down/rate limit), tagihan dibatalkan dengan pesan jelas — QR lama tidak dibiarkan beredar. |
+| Konversi Rp → kripto | `idrToCrypto` di `lib/pay.js`: aritmetika BigInt eksak, **dibulatkan ke bawah** ke desimal token (pembeli tidak pernah membayar lebih dari nilai tagihan). Input Rupiah menerima pemisah ribuan "." (`200.000`). |
+| Bayar dari link tagihan (tab Kirim) | Tempel URL `solana:…` → `parseBillLink` (wajib ada jumlah > 0; token hanya SOL/USDC devnet, mint lain ditolak) → panel detail → "Bayar Tagihan Ini" mengisi form kirim + panel konfirmasi lewat alur kirim yang sudah ada. |
+| Struk digital | Setelah kirim, signature dipantau lewat `getSignatureStatuses` sampai total ~60 detik: `confirmed`/`finalized` → **"Lunas — terkonfirmasi on-chain"**, timeout → **"Terkirim — menunggu konfirmasi"**, `err` → **"Gagal"**. Struk (jumlah, token, penerima, catatan, signature + link Explorer, waktu) tampil di tab Kirim dan tersimpan di `localStorage` (`konekta:receipts:v1`, maks 20) → tampil di tab Riwayat dengan badge status + tombol "Periksa status" untuk yang masih menunggu. |
+| Harga SOL live (tab Saldo) | "Harga SOL: RpX / $Y — Data by CoinGecko", tombol refresh, auto-refresh tiap 60 detik. Bila fetch gagal → "harga tidak tersedia", tidak pernah mengarang harga. |
+
+### Test
+
+```
+node --test test/pay.test.js
+# tests 42, pass 42, fail 0 (11 suite; sebelumnya 23)
+```
+
+19 test baru: `parseIdrAmount`/`formatIdr` (termasuk penolakan `200.00`, `200..000`, `Rp200.000`), `idrToCrypto` (Rp200.000 @ Rp18.376,11 → `10.883696` USDC, terpotong bukan dibulatkan ke atas; Rp1.000.000 @ Rp1.044.905 → `0.957024801` SOL), kunci rate 60 detik + hitung mundur, `parseBillLink` (termasuk penolakan link tanpa jumlah, jumlah 0, mint wSOL), pemetaan status struk + `buildReceipt`. Satu ekspektasi awal yang salah diperbaiki (`formatCountdown(58_400)` = `"59 dtk"`, bukan `"58 dtk"` — hitung mundur dibulatkan ke atas).
+
+### Screenshot (Playwright, jujur)
+
+```
+node scripts/screenshot.mjs
+# screenshots ok: 6/6, 0 page errors (28 respons 429 dari RPC devnet / CoinGecko, di-retry dan pulih)
+```
+
+- `5-merchant.png`: tagihan nyata Rp200.000 → **10.883133 USDC** pada kurs live Rp18.377,06/USDC, "Rate terkunci … · 60 dtk lagi", QR + URL Solana Pay, atribusi CoinGecko. Diverifikasi visual: layout rapi, tidak ada teks terpotong.
+- `6-struk.png`: tab Riwayat dengan seksi "Struk Pembayaran" — struk **Lunas −0.0080134 SOL**, signature + tautan Explorer, "Ke: 4eAa7f…622Cxe". **Jujur soal asal struk ini**: struk di-seed dari transaksi devnet ASLI alamat demo (SOL benar-benar keluar dari wallet demo dan sampai ke wallet lain; jumlah = yang diterima penerima, fee tidak dihitung; status `finalized` diverifikasi lewat RPC) — karena tidak ada private key devnet untuk mengirim transaksi sungguhan lewat aplikasi. **Aplikasi tidak mengirim pembayaran ini.** Alur kirim + struk yang sesungguhnya (klik "Konfirmasi & Kirim" di wallet sungguhan) tetap belum diuji end-to-end.
+- `1-home.png` & `2-kirim.png` diambil ulang: 5 tab muat rapi; tab Kirim menampilkan seksi baru "bayar dari link tagihan" di atas form manual; panel konfirmasi lama tidak berubah.
+- Harga SOL diverifikasi terpisah di browser: `Rp1.009.769 / $54,92 · Data by CoinGecko`, 0 page error.
+- Alur bayar-dari-link diverifikasi terpisah di browser (mock provider): tempel link tagihan SOL 0,25 → detail benar (jumlah, penerima, pesan "Kopi susu") → "Bayar Tagihan Ini" → panel konfirmasi SOL 0,25 ke alamat yang benar; link tidak valid → error "URL harus diawali solana:."; 0 page error; **tidak ada transaksi yang dikirim** (tombol "Konfirmasi & Kirim" tidak pernah diklik).
+- Dua kali run screenshot gagal sebelum berhasil: (1) duplikat `id="qr-wrap"` di tab Merchant — diperbaiki jadi `bill-qr-wrap`; (2) alamat demo ternyata tidak pernah mengirim transfer sistem SOL — struk di-seed dari delta saldo SOL (penerima = akun yang SOL-nya bertambah), bukan dari instruksi transfer. Keduanya dicatat di sini, bukan disembunyikan.
+- Tidak ada transaksi yang dikirim selama build/screenshot — tombol "Konfirmasi & Kirim" tidak pernah diklik di run mana pun.
+
+### Keamanan
+
+- Sweep secret: bersih — tidak ada API key, private key, atau seed phrase di proyek. Satu-satunya kemunculan kata "key" terkait CoinGecko adalah test yang MEMASTIKAN URL-nya tidak mengandung key.
+- Tidak ada push ke GitHub / deploy — parent yang mem-publish.
+
+### Yang belum selesai / batasan (tambahan)
+
+- **Bayar dari link + USDC end-to-end belum diuji dengan wallet sungguhan** (sama seperti kirim biasa): parse + prefill + panel konfirmasi sudah diverifikasi di browser, tapi tanda tangan + pengiriman nyata belum.
+- **Struk dari kirim sungguhan belum pernah terbentuk**: alur `confirmSend → poll → struk` ditulis dan diuji unit-nya, tapi belum ada transaksi nyata yang melewatinya (butuh wallet sungguhan + dana devnet).
+- **Notifikasi push TIDAK termasuk**: tidak ada server, jadi tidak ada push notification. Struk hanya tampil di dalam aplikasi.
+- **"Kunci rate" adalah kuotasi 60 detik**, bukan kunci on-chain; harga bisa berubah saat re-quote.
+- CoinGecko publik bisa rate-limit (429) dari IP bersama — aplikasi retry 3× lalu menampilkan "harga tidak tersedia".
