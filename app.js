@@ -6,11 +6,19 @@ import {
   DEVNET_RPC, USDC_MINT, USDC_DECIMALS, SOL_DECIMALS, COINGECKO_PRICE_URL,
   isValidAddress, validateAmount, toBaseUnits, fromBaseUnits, lamportsToSol, formatSol,
   isSufficientBalance, buildSolanaPayUrl, parseBillLink, shortAddress,
+  base58Decode, base58Encode,
   parseIdrAmount, formatIdrDecimal, idrToCrypto,
   quoteExpiresAt, quoteRemainingMs, isQuoteExpired, formatCountdown,
   receiptStatusFromSignatureStatus, buildReceipt,
   explorerTxUrl, explorerAddressUrl, formatTime, extractTxSummary,
 } from './lib/pay.js';
+import {
+  PHANTOM_SESSION_KEYS, PHANTOM_PENDING_SEND_TTL_MS,
+  generateDappKeypair, deriveSharedSecret,
+  encryptPhantomPayload, decryptPhantomResponse,
+  buildPhantomConnectUrl, buildPhantomSignPayload, buildPhantomSignAndSendUrl,
+  parsePhantomReturn,
+} from './lib/phantom.js';
 
 const TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const ATA_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
@@ -26,6 +34,10 @@ const state = {
   connected: false,     // true when a wallet is connected (can send)
   provider: null,       // injected wallet provider
   providerName: '',
+  connectionType: '',   // '' | 'injected' | 'deeplink'
+  phantomSession: '',   // session token Phantom (deep link)
+  phantomPublicKey: '', // encryption pubkey Phantom (deep link)
+  sharedSecret: null,   // Uint8Array(32) — NaCl box shared secret, hanya di memori
   solLamports: null,    // bigint | null (null = unknown)
   usdcRaw: null,        // { amount: string (base units), uiAmountString: string } | null
   usdcDecimals: USDC_DECIMALS,
@@ -107,24 +119,107 @@ function detectProvider() {
   return null;
 }
 
+function naclLib() {
+  return window.nacl || null;
+}
+
+// Navigasi keluar ke aplikasi Phantom. Hook window.__phantomNavigateStub
+// hanya dipakai oleh script verifikasi (scripts/phantom-check.mjs) untuk
+// menangkap URL tanpa meninggalkan halaman; di pemakaian normal tidak ada.
+function navigateToPhantom(url) {
+  if (typeof window.__phantomNavigateStub === 'function') {
+    window.__phantomNavigateStub(url);
+    return;
+  }
+  window.location.href = url;
+}
+
+/** URL dasar aplikasi sendiri (asal + path, tanpa query) — dipakai sebagai app_url + redirect_link Phantom. */
+function phantomBaseUrl() {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function showPhantomStatus(msg) {
+  const el = $('phantom-status');
+  if (!msg) { el.hidden = true; el.textContent = ''; return; }
+  el.hidden = false; el.textContent = msg;
+}
+
+/** Teks hint kartu Dompet: beda bila tidak ada wallet yang ter-inject di browser ini. */
+function defaultWalletHint() {
+  if (detectProvider()) {
+    return 'Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.';
+  }
+  return 'Tidak ada wallet terdeteksi di browser ini.';
+}
+
 async function connectWallet() {
   setError($('wallet-error'), null);
+  showPhantomStatus(null);
   const found = detectProvider();
-  if (!found) {
-    setError($('wallet-error'), 'Tidak ada wallet terdeteksi di browser ini. Pasang Phantom atau Solflare, atau pakai mode lihat alamat di bawah.');
+  if (found) {
+    try {
+      const resp = await found.provider.connect();
+      const address = resp.publicKey.toString();
+      state.provider = found.provider;
+      state.providerName = found.name;
+      state.connectionType = 'injected';
+      state.connected = true;
+      await enterAddress(address, true);
+      $('wallet-hint').textContent = `Terhubung ke ${found.name}. Transaksi ditandatangani di wallet kamu.`;
+    } catch (e) {
+      setError($('wallet-error'), `Gagal menghubungkan wallet: ${friendlyWalletError(e)}`);
+    }
+    return;
+  }
+  // Tidak ada provider yang ter-inject (mis. Chrome/Safari di HP biasa) —
+  // sambung lewat deep link: aplikasi Phantom dibuka untuk menyetujui koneksi.
+  startPhantomDeeplinkConnect();
+}
+
+/**
+ * Deep-link connect Phantom (docs Phantom: v1/connect).
+ * Membuat keypair X25519 ephemeral, menyimpan secret-nya di sessionStorage,
+ * lalu membuka https://phantom.app/ul/v1/connect. Phantom kembali ke
+ * ?phantom=connect dengan data terenkripsi (ditangani handlePhantomReturn).
+ */
+function startPhantomDeeplinkConnect() {
+  const nacl = naclLib();
+  if (!nacl) {
+    setError($('wallet-error'), 'Pustaka enkripsi (tweetnacl) gagal dimuat — periksa koneksi internet, lalu muat ulang halaman.');
+    return;
+  }
+  let keypair;
+  try {
+    keypair = generateDappKeypair(nacl);
+  } catch (e) {
+    setError($('wallet-error'), `Gagal membuat kunci sesi: ${e.message}`);
     return;
   }
   try {
-    const resp = await found.provider.connect();
-    const address = resp.publicKey.toString();
-    state.provider = found.provider;
-    state.providerName = found.name;
-    state.connected = true;
-    await enterAddress(address, true);
-    $('wallet-hint').textContent = `Terhubung ke ${found.name}. Transaksi ditandatangani di wallet kamu.`;
-  } catch (e) {
-    setError($('wallet-error'), `Gagal menghubungkan wallet: ${friendlyWalletError(e)}`);
+    sessionStorage.setItem(PHANTOM_SESSION_KEYS.dappSecret, base58Encode(keypair.secretKey));
+  } catch {
+    setError($('wallet-error'), 'Browser memblokir penyimpanan sesi — koneksi deep link tidak bisa dipakai. Coba buka aplikasi ini di browser dalam aplikasi Phantom.');
+    return;
   }
+  const base = phantomBaseUrl();
+  let url;
+  try {
+    url = buildPhantomConnectUrl({
+      appUrl: base,
+      redirectLink: `${base}?phantom=connect`,
+      dappEncryptionPublicKey: base58Encode(keypair.publicKey),
+    });
+  } catch (e) {
+    setError($('wallet-error'), `Gagal membuat link koneksi Phantom: ${e.message}`);
+    return;
+  }
+  const btn = $('btn-connect');
+  btn.disabled = true;
+  btn.textContent = 'Membuka Phantom…';
+  showPhantomStatus('Membuka aplikasi Phantom… setujui koneksi di sana, lalu kamu kembali ke sini.');
+  // Navigasi keluar ke Phantom; halaman ini dimuat ulang saat Phantom kembali.
+  navigateToPhantom(url);
 }
 
 function friendlyWalletError(e) {
@@ -133,13 +228,209 @@ function friendlyWalletError(e) {
   return msg;
 }
 
+// ------------------------------------------------- sesi Phantom (deep link)
+// Sesi deep link disimpan di sessionStorage (bukan localStorage): hilang bila
+// tab ditutup. Isinya hanya keypair X25519 ephemeral milik dapp + token sesi
+// opaque Phantom — TIDAK PERNAH private key / seed phrase wallet.
+function savePhantomSession({ publicKey, session, phantomPublicKey, sharedSecret }) {
+  try {
+    sessionStorage.setItem(PHANTOM_SESSION_KEYS.publicKey, publicKey);
+    sessionStorage.setItem(PHANTOM_SESSION_KEYS.session, session);
+    sessionStorage.setItem(PHANTOM_SESSION_KEYS.phantomPublicKey, phantomPublicKey);
+    sessionStorage.setItem(PHANTOM_SESSION_KEYS.sharedSecret, base58Encode(sharedSecret));
+  } catch {
+    // penyimpanan diblokir — sesi hanya hidup di memori sesi ini
+  }
+}
+
+/** Baca sesi Phantom tersimpan; null bila tidak lengkap / tidak valid. */
+function readPhantomSession() {
+  try {
+    const publicKey = sessionStorage.getItem(PHANTOM_SESSION_KEYS.publicKey);
+    const session = sessionStorage.getItem(PHANTOM_SESSION_KEYS.session);
+    const phantomPublicKey = sessionStorage.getItem(PHANTOM_SESSION_KEYS.phantomPublicKey);
+    const sharedB58 = sessionStorage.getItem(PHANTOM_SESSION_KEYS.sharedSecret);
+    if (!publicKey || !isValidAddress(publicKey) || !session
+      || !phantomPublicKey || !sharedB58) return null;
+    const sharedSecret = base58Decode(sharedB58);
+    if (sharedSecret.length !== 32) return null;
+    return { publicKey, session, phantomPublicKey, sharedSecret };
+  } catch {
+    return null;
+  }
+}
+
+function clearPhantomSession() {
+  try {
+    for (const key of Object.values(PHANTOM_SESSION_KEYS)) sessionStorage.removeItem(key);
+  } catch {
+    // abaikan
+  }
+}
+
+/** Draft pengiriman yang menunggu tanda tangan di Phantom (deep link). */
+function savePendingSend(draft) {
+  try {
+    sessionStorage.setItem(PHANTOM_SESSION_KEYS.pendingSend, JSON.stringify({
+      token: draft.token,
+      to: draft.to,
+      amountStr: draft.amountStr,
+      amountUnits: draft.amountUnits.toString(),
+      decimals: draft.decimals,
+      note: draft.note || '',
+      time: Date.now(),
+    }));
+  } catch {
+    // penyimpanan diblokir — kembalian tanda tangan tidak bisa diselesaikan
+  }
+}
+
+function readPendingSend() {
+  try {
+    const raw = sessionStorage.getItem(PHANTOM_SESSION_KEYS.pendingSend);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object' || typeof p.to !== 'string'
+      || typeof p.amountStr !== 'string' || typeof p.amountUnits !== 'string'
+      || (p.token !== 'SOL' && p.token !== 'USDC')
+      || typeof p.time !== 'number'
+      || Date.now() - p.time > PHANTOM_PENDING_SEND_TTL_MS) return null;
+    return { ...p, amountUnits: BigInt(p.amountUnits) };
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingSend() {
+  try {
+    sessionStorage.removeItem(PHANTOM_SESSION_KEYS.pendingSend);
+  } catch {
+    // abaikan
+  }
+}
+
+/**
+ * Pulihkan sesi deep link tersimpan ke state (dipakai saat kembali dari
+ * Phantom setelah tanda tangan, dan saat memuat ulang halaman di tab yang sama).
+ * @returns {boolean} true bila sesi berhasil dipulihkan
+ */
+function restorePhantomSession() {
+  const saved = readPhantomSession();
+  if (!saved) return false;
+  state.address = saved.publicKey;
+  state.connected = true;
+  state.connectionType = 'deeplink';
+  state.provider = null;
+  state.providerName = 'Phantom (deep link)';
+  state.phantomSession = saved.session;
+  state.phantomPublicKey = saved.phantomPublicKey;
+  state.sharedSecret = saved.sharedSecret;
+  return true;
+}
+
+/**
+ * Tangani kembalian dari aplikasi Phantom (?phantom=connect / ?phantom=sign).
+ * Dijalankan paling awal di init(), sebelum pemuatan lain. Mengembalikan true
+ * bila URL memang membawa kembalian Phantom (sudah ditangani), false bila tidak.
+ * Query param dibersihkan dari URL setelah diproses supaya refresh tidak
+ * memproses ulang respons yang sama.
+ */
+async function handlePhantomReturn() {
+  const parsed = parsePhantomReturn(window.location.search);
+  if (!parsed.kind) return false;
+  // Bersihkan query param dulu — respons tidak boleh diproses dua kali.
+  const clean = new URL(window.location.href);
+  clean.search = '';
+  window.history.replaceState(null, '', clean.toString());
+  showPhantomStatus(null);
+  if (parsed.error) {
+    // Phantom menolak (user menekan batal / menolak di aplikasi Phantom).
+    if (parsed.kind === 'sign') clearPendingSend();
+    const code = parsed.error.code || '';
+    const msg = /userRejected/i.test(code) || /reject/i.test(code)
+      ? 'Dibatalkan di Phantom — tidak ada yang dikirim.'
+      : `Phantom menolak permintaan (${code}${parsed.error.message ? `: ${parsed.error.message}` : ''}) — tidak ada yang dikirim.`;
+    setError($('wallet-error'), msg);
+    return true;
+  }
+  if (!parsed.phantomEncryptionPublicKey || !parsed.nonce || !parsed.data) {
+    setError($('wallet-error'), 'Phantom kembali tanpa data yang lengkap — coba hubungkan lagi.');
+    return true;
+  }
+  const nacl = naclLib();
+  if (!nacl) {
+    setError($('wallet-error'), 'Pustaka enkripsi (tweetnacl) gagal dimuat — muat ulang halaman dan coba lagi.');
+    return true;
+  }
+  try {
+    if (parsed.kind === 'connect') {
+      const secretB58 = sessionStorage.getItem(PHANTOM_SESSION_KEYS.dappSecret);
+      if (!secretB58) {
+        throw new Error('Sesi koneksi tidak ditemukan — tab mungkin tertutup saat membuka Phantom. Coba hubungkan lagi.');
+      }
+      const dappSecret = base58Decode(secretB58);
+      const sharedSecret = deriveSharedSecret(nacl, parsed.phantomEncryptionPublicKey, dappSecret);
+      const data = decryptPhantomResponse(nacl, parsed.data, parsed.nonce, sharedSecret);
+      if (!data || !data.public_key || !isValidAddress(data.public_key)
+        || typeof data.session !== 'string' || data.session === '') {
+        throw new Error('Respons koneksi Phantom tidak valid.');
+      }
+      // Simpan sesi; kunci rahasia ephemeral dapp tidak lagi dibutuhkan.
+      savePhantomSession({
+        publicKey: data.public_key,
+        session: data.session,
+        phantomPublicKey: parsed.phantomEncryptionPublicKey,
+        sharedSecret,
+      });
+      try {
+        sessionStorage.removeItem(PHANTOM_SESSION_KEYS.dappSecret);
+      } catch {
+        // abaikan
+      }
+      state.sharedSecret = sharedSecret;
+      state.phantomSession = data.session;
+      state.phantomPublicKey = parsed.phantomEncryptionPublicKey;
+      state.connectionType = 'deeplink';
+      state.connected = true;
+      state.provider = null;
+      state.providerName = 'Phantom (deep link)';
+      await enterAddress(data.public_key, true);
+      $('wallet-hint').textContent = 'Terhubung ke Phantom lewat deep link. Transaksi ditandatangani di aplikasi Phantom.';
+      return true;
+    }
+    // kind === 'sign': Phantom mengembalikan signature transaksi.
+    if (!restorePhantomSession()) {
+      throw new Error('Sesi Phantom tidak ditemukan — tab mungkin tertutup saat membuka Phantom. Coba kirim lagi.');
+    }
+    const sharedSecret = state.sharedSecret;
+    const data = decryptPhantomResponse(nacl, parsed.data, parsed.nonce, sharedSecret);
+    if (!data || typeof data.signature !== 'string' || data.signature === '') {
+      throw new Error('Respons tanda tangan Phantom tidak valid.');
+    }
+    const pending = readPendingSend();
+    clearPendingSend();
+    if (!pending) {
+      throw new Error('Signature diterima dari Phantom, tapi tidak ada pengiriman yang menunggu — struk tidak bisa dibuat. Cek riwayat on-chain alamat kamu.');
+    }
+    renderWallet();
+    await handleSentSignature(data.signature, pending);
+    return true;
+  } catch (e) {
+    clearPendingSend();
+    setError($('wallet-error'), e.message || 'Gagal memproses kembalian dari Phantom.');
+    return true;
+  }
+}
+
 function disconnectWallet() {
   try { state.provider && state.provider.disconnect && state.provider.disconnect(); } catch { /* abaikan */ }
+  clearPhantomSession();
   state.provider = null; state.connected = false; state.providerName = '';
+  state.connectionType = ''; state.phantomSession = ''; state.phantomPublicKey = ''; state.sharedSecret = null;
   state.address = null; state.solLamports = null; state.usdcRaw = null; state.usdcKnown = false; state.history = [];
   clearQuote();
   state.billToPay = null; state.billNote = '';
-  $('wallet-hint').textContent = 'Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.';
+  $('wallet-hint').textContent = defaultWalletHint();
   renderWallet(); renderBalances(); renderHistory(); renderReceive();
 }
 
@@ -687,41 +978,14 @@ async function confirmSend() {
   setError($('send-error'), null);
   show($('send-result'), false);
   show($('send-receipt'), false);
+  // Catatan tagihan (bila membayar dari link) ikut ke struk.
+  draft.note = state.billNote || '';
   try {
     const sig = await doSend(draft);
-    show($('send-confirm'), false);
-    state.sendDraft = null;
-    $('send-result-text').textContent = `Terkirim! Signature: ${shortAddress(sig, 8, 8)} (TESTNET — bukan uang asli)`;
-    const link = $('send-result-link');
-    link.href = explorerTxUrl(sig);
-    show($('send-result'), true);
-    $('send-to').value = '';
-    $('send-amount').value = '';
-    // Struk: doSend sudah menunggu konfirmasi sampai ~30 dtk; cek sekali lagi
-    // lalu poll sampai total ~60 dtk. "Sent ≠ paid" — lunas hanya bila
-    // signature terkonfirmasi on-chain.
-    let status = 'menunggu';
-    try {
-      const res = await rpc('getSignatureStatuses', [[sig]]);
-      status = receiptStatusFromSignatureStatus(res && res.value ? res.value[0] : null);
-    } catch {
-      status = 'menunggu';
-    }
-    if (status === 'menunggu') status = await pollConfirmation(sig, 30_000);
-    const receipt = buildReceipt({
-      signature: sig,
-      amount: draft.amountStr,
-      token: draft.token,
-      recipient: draft.to,
-      note: state.billNote || '',
-      status,
-      time: Math.floor(Date.now() / 1000),
-    });
-    state.billNote = '';
-    saveReceipt(receipt);
-    renderSendReceipt(receipt);
-    await Promise.all([loadBalances(), loadHistory()]);
+    await handleSentSignature(sig, draft);
   } catch (e) {
+    // Deep link: halaman sedang berpindah ke aplikasi Phantom — bukan error.
+    if (e && e.redirected) return;
     setError($('send-error'), `Gagal mengirim: ${friendlyWalletError(e)}`);
   } finally {
     btn.disabled = false;
@@ -729,7 +993,49 @@ async function confirmSend() {
   }
 }
 
-async function doSend(draft) {
+/**
+ * Alur setelah signature didapat (jalur injected maupun deep link):
+ * tampilkan hasil, buat struk digital, pantau konfirmasi on-chain
+ * ("Sent ≠ paid" — lunas hanya bila signature terkonfirmasi), lalu muat
+ * ulang saldo + riwayat. Draft berisi { token, to, amountStr, amountUnits,
+ * decimals, note }.
+ */
+async function handleSentSignature(sig, draft) {
+  show($('send-confirm'), false);
+  state.sendDraft = null;
+  $('send-result-text').textContent = `Terkirim! Signature: ${shortAddress(sig, 8, 8)} (TESTNET — bukan uang asli)`;
+  const link = $('send-result-link');
+  link.href = explorerTxUrl(sig);
+  show($('send-result'), true);
+  $('send-to').value = '';
+  $('send-amount').value = '';
+  // Struk: doSend sudah menunggu konfirmasi sampai ~30 dtk (jalur injected);
+  // cek sekali lagi lalu poll sampai total ~60 dtk.
+  let status = 'menunggu';
+  try {
+    const res = await rpc('getSignatureStatuses', [[sig]]);
+    status = receiptStatusFromSignatureStatus(res && res.value ? res.value[0] : null);
+  } catch {
+    status = 'menunggu';
+  }
+  if (status === 'menunggu') status = await pollConfirmation(sig, 30_000);
+  const receipt = buildReceipt({
+    signature: sig,
+    amount: draft.amountStr,
+    token: draft.token,
+    recipient: draft.to,
+    note: draft.note || '',
+    status,
+    time: Math.floor(Date.now() / 1000),
+  });
+  state.billNote = '';
+  saveReceipt(receipt);
+  renderSendReceipt(receipt);
+  await Promise.all([loadBalances(), loadHistory()]);
+}
+
+/** Bangun transaksi pengiriman (SOL transfer / USDC TransferChecked + ATA bila perlu). */
+async function buildSendTransaction(draft) {
   const W3 = web3();
   const connection = new W3.Connection(DEVNET_RPC, 'confirmed');
   const fromPubkey = new W3.PublicKey(state.address);
@@ -779,7 +1085,56 @@ async function doSend(draft) {
       data,
     }));
   }
+  return { tx, connection };
+}
 
+/**
+ * Kirim lewat deep link Phantom (v1/signAndSendTransaction): serialisasi
+ * transaksi yang sama seperti jalur injected, enkripsi dengan shared secret,
+ * simpan draft di sessionStorage (halaman dimuat ulang saat Phantom kembali),
+ * lalu navigasi ke Phantom. TIDAK PERNAH mengembalikan signature — halaman
+ * ini ditinggalkan; signature diterima lewat handlePhantomReturn.
+ * Melempar { redirected: true } supaya confirmSend tidak menampilkan error.
+ */
+function sendViaPhantomDeeplink(tx, draft) {
+  const nacl = naclLib();
+  if (!nacl) throw new Error('Pustaka enkripsi (tweetnacl) gagal dimuat — periksa koneksi internet, lalu muat ulang halaman.');
+  if (!state.phantomSession || !state.sharedSecret || !state.phantomPublicKey) {
+    throw new Error('Sesi Phantom tidak ditemukan — hubungkan wallet lagi.');
+  }
+  let serialized;
+  try {
+    serialized = tx.serialize({ requireAllSignatures: false });
+  } catch (e) {
+    throw new Error(`Gagal membuat transaksi: ${e.message}`);
+  }
+  const payloadObj = buildPhantomSignPayload({
+    session: state.phantomSession,
+    transactionB58: base58Encode(serialized),
+  });
+  const { nonceB58, payloadB58 } = encryptPhantomPayload(nacl, payloadObj, state.sharedSecret);
+  savePendingSend(draft);
+  const base = phantomBaseUrl();
+  const url = buildPhantomSignAndSendUrl({
+    dappEncryptionPublicKey: state.phantomPublicKey,
+    nonceB58,
+    redirectLink: `${base}?phantom=sign`,
+    payloadB58,
+  });
+  showPhantomStatus('Membuka aplikasi Phantom… setujui dan tanda tangani transaksi di sana, lalu kamu kembali ke sini.');
+  navigateToPhantom(url);
+  const err = new Error('redirecting to Phantom');
+  err.redirected = true;
+  throw err;
+}
+
+async function doSend(draft) {
+  const { tx, connection } = await buildSendTransaction(draft);
+  if (state.connectionType === 'deeplink') {
+    // Tidak kembali — signature diterima lewat ?phantom=sign.
+    sendViaPhantomDeeplink(tx, draft);
+    return null; // tidak tercapai (navigasi / throw di atas)
+  }
   const signed = await state.provider.signTransaction(tx);
   const sig = await connection.sendRawTransaction(signed.serialize());
   // tunggu konfirmasi (maks ~30 detik)
@@ -841,7 +1196,7 @@ function switchTab(name) {
   document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
 }
 
-function init() {
+async function init() {
   document.querySelectorAll('.tab').forEach((b) => {
     b.addEventListener('click', () => switchTab(b.dataset.tab));
   });
@@ -884,20 +1239,45 @@ function init() {
     if (!web3()) show($('send-lib-note'), true);
     if (!window.QRCode) show($('qr-note'), true);
   });
-  // mode hanya-baca dari ?alamat=
+  // Kembalian dari aplikasi Phantom (?phantom=connect / ?phantom=sign) harus
+  // ditangani PALING AWAL — sebelum pemuatan lain, dan sebelum ?alamat=.
+  const phantomReturn = await handlePhantomReturn();
+  // Bila tidak ada kembalian Phantom: pulihkan sesi deep link tersimpan di tab
+  // ini (sesi Phantom tetap berlaku sampai diputus), supaya wallet tidak
+  // terputus hanya karena halaman dimuat ulang.
+  if (!phantomReturn && restorePhantomSession()) {
+    $('wallet-hint').textContent = 'Terhubung ke Phantom lewat deep link. Transaksi ditandatangani di aplikasi Phantom.';
+  }
+  // mode hanya-baca dari ?alamat= (diabaikan bila tadi ada kembalian Phantom)
   const params = new URLSearchParams(window.location.search);
   const addr = params.get('alamat');
-  if (addr && isValidAddress(addr)) {
+  if (!phantomReturn && addr && isValidAddress(addr)) {
     $('input-address').value = addr;
     enterAddress(addr, false);
-  } else if (addr) {
+  } else if (!phantomReturn && addr) {
     setError($('wallet-error'), 'Parameter ?alamat= tidak valid.');
+  }
+  // Hint kartu Dompet: bila tidak ada wallet ter-inject, jelaskan bahwa
+  // tombol connect akan membuka aplikasi Phantom (deep link).
+  if (!state.connected) {
+    const hint = $('wallet-hint');
+    if (!detectProvider()) {
+      hint.innerHTML = 'Tidak ada wallet terdeteksi di browser ini. Di HP, ketuk "Hubungkan Wallet" — aplikasi Phantom akan terbuka untuk menyetujui koneksi. (Belum pasang Phantom? Unduh dulu di <a href="https://phantom.app" target="_blank" rel="noopener">phantom.app</a>.)';
+    } else {
+      hint.textContent = defaultWalletHint();
+    }
   }
   renderWallet();
   renderHistory();
   renderReceive();
   loadReceipts();
   renderReceipts();
+  // Bila sesi deep link dipulihkan (bukan dari kembalian Phantom), muat saldo +
+  // riwayat — handlePhantomReturn sudah memuatnya sendiri bila ia yang connect.
+  if (!phantomReturn && state.connected && state.connectionType === 'deeplink') {
+    await Promise.all([loadBalances(), loadHistory()]);
+    renderReceive();
+  }
   // harga SOL live (CoinGecko publik, tanpa key) + refresh otomatis tiap 60 dtk
   fetchRates();
   setInterval(fetchRates, PRICE_REFRESH_MS);

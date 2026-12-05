@@ -417,7 +417,7 @@ describe('PWA — service worker', () => {
     assert.match(sw, /const CACHE_VERSION = 'konekta-v\d+'/);
   });
   it('caches exactly the app shell (and nothing else)', () => {
-    for (const file of ['index.html', 'app.js', 'styles.css', 'lib/pay.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png']) {
+    for (const file of ['index.html', 'app.js', 'styles.css', 'lib/pay.js', 'lib/phantom.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png']) {
       assert.ok(sw.includes(`'${file}'`), `sw.js tidak men-cache ${file}`);
     }
   });
@@ -430,6 +430,248 @@ describe('PWA — service worker', () => {
     assert.ok(sw.includes('caches.match'), 'sw.js tidak memakai caches.match (cache-first)');
     assert.ok(sw.includes('caches.open'), 'sw.js tidak membuka cache');
     assert.ok(sw.includes('caches.delete'), 'sw.js tidak membersihkan cache lama');
+  });
+});
+
+// ------------------------------------------- Phantom deep link -----------
+// tweetnacl dipakai untuk test enkripsi (round-trip). Bila belum ter-install
+// (jalankan: npm install), test kripto di-skip dengan pesan yang jelas —
+// test murni lain tetap jalan.
+import {
+  PHANTOM_DEEPLINK_BASE, PHANTOM_CLUSTER, PHANTOM_SESSION_KEYS, PHANTOM_PENDING_SEND_TTL_MS,
+  generateDappKeypair, deriveSharedSecret,
+  encryptPhantomPayload, decryptPhantomResponse,
+  buildPhantomConnectUrl, buildPhantomSignPayload, buildPhantomSignAndSendUrl,
+  parsePhantomReturn,
+} from '../lib/phantom.js';
+import { base58Encode } from '../lib/pay.js';
+
+let nacl = null;
+try {
+  nacl = (await import('tweetnacl')).default;
+} catch {
+  nacl = null;
+}
+function skipIfNoNacl(t) {
+  if (!nacl) {
+    t.skip('tweetnacl belum ter-install — jalankan: npm install');
+    return true;
+  }
+  return false;
+}
+
+describe('base58Encode', () => {
+  it('round-trips with base58Decode, including leading zero bytes', () => {
+    for (const s of [DEMO_ADDR, USDC_MINT, '11111111111111111111111111111111']) {
+      assert.equal(base58Encode(base58Decode(s)), s);
+    }
+    assert.equal(base58Encode(new Uint8Array([0, 0, 0])), '111');
+    assert.equal(base58Encode(new Uint8Array([0])), '1');
+    assert.equal(base58Encode(new Uint8Array([])), '');
+    assert.equal(base58Encode(new Uint8Array([255, 255])), base58Encode(base58Decode(base58Encode(new Uint8Array([255, 255])))));
+  });
+  it('rejects non-Uint8Array input', () => {
+    assert.throws(() => base58Encode('abc'), /Uint8Array/);
+    assert.throws(() => base58Encode([1, 2, 3]), /Uint8Array/);
+  });
+});
+
+describe('Phantom deep link — URL builders', () => {
+  const dappPub = base58Encode(new Uint8Array(32).fill(7));
+  it('builds the connect URL with devnet cluster + redirect marker', () => {
+    const url = buildPhantomConnectUrl({
+      appUrl: 'https://leoohya.github.io/konekta/',
+      redirectLink: 'https://leoohya.github.io/konekta/?phantom=connect',
+      dappEncryptionPublicKey: dappPub,
+    });
+    assert.ok(url.startsWith(`${PHANTOM_DEEPLINK_BASE}/v1/connect?`), url);
+    const p = new URL(url).searchParams;
+    assert.equal(p.get('cluster'), 'devnet');
+    assert.equal(p.get('cluster'), PHANTOM_CLUSTER);
+    assert.equal(p.get('app_url'), 'https://leoohya.github.io/konekta/');
+    assert.equal(p.get('redirect_link'), 'https://leoohya.github.io/konekta/?phantom=connect');
+    assert.equal(p.get('dapp_encryption_public_key'), dappPub);
+    assert.equal(base58Decode(p.get('dapp_encryption_public_key')).length, 32);
+  });
+  it('defaults cluster to devnet when not given', () => {
+    const url = buildPhantomConnectUrl({
+      appUrl: 'http://localhost:8000/',
+      redirectLink: 'http://localhost:8000/?phantom=connect',
+      dappEncryptionPublicKey: dappPub,
+    });
+    assert.equal(new URL(url).searchParams.get('cluster'), 'devnet');
+  });
+  it('rejects bad app_url, redirect_link, cluster and key', () => {
+    const good = {
+      appUrl: 'https://leoohya.github.io/konekta/',
+      redirectLink: 'https://leoohya.github.io/konekta/?phantom=connect',
+      dappEncryptionPublicKey: dappPub,
+    };
+    assert.throws(() => buildPhantomConnectUrl({ ...good, appUrl: 'notaurl' }), /app_url/);
+    assert.throws(() => buildPhantomConnectUrl({ ...good, redirectLink: 'notaurl' }), /redirect_link/);
+    assert.throws(() => buildPhantomConnectUrl({ ...good, cluster: '' }), /cluster/);
+    assert.throws(() => buildPhantomConnectUrl({ ...good, dappEncryptionPublicKey: 'bukan base58!!' }), /base58/);
+    assert.throws(() => buildPhantomConnectUrl({ ...good, dappEncryptionPublicKey: base58Encode(new Uint8Array(16)) }), /32 byte/);
+    assert.throws(() => buildPhantomConnectUrl(null), /tidak valid/);
+  });
+  it('builds the signAndSendTransaction URL with nonce + payload + sign marker', () => {
+    const url = buildPhantomSignAndSendUrl({
+      dappEncryptionPublicKey: dappPub,
+      nonceB58: base58Encode(new Uint8Array(24).fill(3)),
+      redirectLink: 'https://leoohya.github.io/konekta/?phantom=sign',
+      payloadB58: 'payloadBase58DiSini',
+    });
+    assert.ok(url.startsWith(`${PHANTOM_DEEPLINK_BASE}/v1/signAndSendTransaction?`), url);
+    const p = new URL(url).searchParams;
+    assert.equal(p.get('dapp_encryption_public_key'), dappPub);
+    assert.equal(base58Decode(p.get('nonce')).length, 24);
+    assert.equal(p.get('redirect_link'), 'https://leoohya.github.io/konekta/?phantom=sign');
+    assert.equal(p.get('payload'), 'payloadBase58DiSini');
+  });
+  it('builds the sign payload with session + transaction + send_options', () => {
+    const payload = buildPhantomSignPayload({ session: 'sess-abc', transactionB58: 'txBase58' });
+    assert.deepEqual(payload, {
+      session: 'sess-abc',
+      transaction: 'txBase58',
+      send_options: { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 3 },
+    });
+    assert.deepEqual(
+      buildPhantomSignPayload({ session: 's', transactionB58: 't', sendOptions: { skipPreflight: true } }).send_options,
+      { skipPreflight: true },
+    );
+    assert.throws(() => buildPhantomSignPayload({ session: '', transactionB58: 't' }), /Session/);
+    assert.throws(() => buildPhantomSignPayload({ session: 's', transactionB58: '' }), /Transaksi/);
+  });
+});
+
+describe('Phantom deep link — return parsing', () => {
+  it('parses a connect return', () => {
+    const r = parsePhantomReturn('?phantom=connect&phantom_encryption_public_key=PK123&nonce=N1&data=D1');
+    assert.equal(r.kind, 'connect');
+    assert.equal(r.error, null);
+    assert.equal(r.phantomEncryptionPublicKey, 'PK123');
+    assert.equal(r.nonce, 'N1');
+    assert.equal(r.data, 'D1');
+  });
+  it('parses a sign return', () => {
+    const r = parsePhantomReturn('?phantom=sign&phantom_encryption_public_key=PK9&nonce=N2&data=D2');
+    assert.equal(r.kind, 'sign');
+    assert.equal(r.error, null);
+    assert.equal(r.data, 'D2');
+  });
+  it('parses a user rejection as an error, not a success', () => {
+    const r = parsePhantomReturn('?phantom=connect&errorCode=userRejected&errorMessage=User%20rejected%20the%20request');
+    assert.equal(r.kind, 'connect');
+    assert.equal(r.error.code, 'userRejected');
+    assert.match(r.error.message, /rejected/);
+    assert.equal(r.data, null);
+  });
+  it('returns kind null when there is no phantom marker', () => {
+    for (const q of ['', '?alamat=abc', '?phantom=other&data=x', '?phantom=']) {
+      const r = parsePhantomReturn(q);
+      assert.equal(r.kind, null, q);
+      assert.equal(r.error, null);
+    }
+  });
+  it('tolerates a missing data field (handled as incomplete by the app)', () => {
+    const r = parsePhantomReturn('?phantom=connect&phantom_encryption_public_key=PK');
+    assert.equal(r.kind, 'connect');
+    assert.equal(r.data, null);
+    assert.equal(r.nonce, null);
+  });
+});
+
+describe('Phantom deep link — session storage keys', () => {
+  it('uses sessionStorage-scoped keys (never localStorage names) and a 15-minute pending-send TTL', () => {
+    for (const k of Object.values(PHANTOM_SESSION_KEYS)) {
+      assert.match(k, /^konekta:phantom:/, k);
+    }
+    assert.equal(PHANTOM_PENDING_SEND_TTL_MS, 15 * 60 * 1000);
+    assert.ok(PHANTOM_SESSION_KEYS.dappSecret && PHANTOM_SESSION_KEYS.sharedSecret
+      && PHANTOM_SESSION_KEYS.session && PHANTOM_SESSION_KEYS.pendingSend);
+  });
+});
+
+describe('Phantom deep link — encrypt/decrypt round-trip', () => {
+  it('derives a shared secret and round-trips a connect payload', (t) => {
+    if (skipIfNoNacl(t)) return;
+    const dapp = generateDappKeypair(nacl);
+    const phantom = generateDappKeypair(nacl);
+    assert.equal(dapp.publicKey.length, 32);
+    assert.equal(dapp.secretKey.length, 32);
+    const sharedA = deriveSharedSecret(nacl, base58Encode(phantom.publicKey), dapp.secretKey);
+    const sharedB = deriveSharedSecret(nacl, base58Encode(dapp.publicKey), phantom.secretKey);
+    assert.deepEqual(sharedA, sharedB); // kedua arah menurunkan secret yang sama
+    const payload = { public_key: DEMO_ADDR, session: 'sess-xyz-123' };
+    const { nonceB58, payloadB58 } = encryptPhantomPayload(nacl, payload, sharedA);
+    assert.equal(base58Decode(nonceB58).length, nacl.box.nonceLength);
+    const back = decryptPhantomResponse(nacl, payloadB58, nonceB58, sharedB);
+    assert.deepEqual(back, payload);
+  });
+  it('round-trips a sign payload (signature response)', (t) => {
+    if (skipIfNoNacl(t)) return;
+    const dapp = generateDappKeypair(nacl);
+    const phantom = generateDappKeypair(nacl);
+    const shared = deriveSharedSecret(nacl, base58Encode(phantom.publicKey), dapp.secretKey);
+    const { nonceB58, payloadB58 } = encryptPhantomPayload(nacl, { signature: 'sigABC123' }, shared);
+    assert.deepEqual(decryptPhantomResponse(nacl, payloadB58, nonceB58, shared), { signature: 'sigABC123' });
+  });
+  it('fails decryption with the wrong secret or tampered data', (t) => {
+    if (skipIfNoNacl(t)) return;
+    const dapp = generateDappKeypair(nacl);
+    const phantom = generateDappKeypair(nacl);
+    const other = generateDappKeypair(nacl);
+    const shared = deriveSharedSecret(nacl, base58Encode(phantom.publicKey), dapp.secretKey);
+    const wrong = deriveSharedSecret(nacl, base58Encode(other.publicKey), dapp.secretKey);
+    const { nonceB58, payloadB58 } = encryptPhantomPayload(nacl, { public_key: DEMO_ADDR }, shared);
+    assert.throws(() => decryptPhantomResponse(nacl, payloadB58, nonceB58, wrong), /Gagal mendekripsi/);
+    // data diutak-atik satu byte
+    const bytes = base58Decode(payloadB58);
+    bytes[0] ^= 1;
+    assert.throws(() => decryptPhantomResponse(nacl, base58Encode(bytes), nonceB58, shared), /Gagal mendekripsi/);
+    // nonce salah panjang
+    assert.throws(
+      () => decryptPhantomResponse(nacl, payloadB58, base58Encode(new Uint8Array(8)), shared),
+      /Nonce/,
+    );
+    // base58 tidak valid
+    assert.throws(() => decryptPhantomResponse(nacl, 'bukan base58!!', nonceB58, shared), /base58/);
+  });
+  it('rejects invalid keys when deriving the shared secret', (t) => {
+    if (skipIfNoNacl(t)) return;
+    const dapp = generateDappKeypair(nacl);
+    assert.throws(() => deriveSharedSecret(nacl, 'pendek', dapp.secretKey), /tidak valid/);
+    assert.throws(() => deriveSharedSecret(nacl, base58Encode(new Uint8Array(32)), new Uint8Array(16)), /tidak valid/);
+    assert.throws(() => deriveSharedSecret(nacl, base58Encode(new Uint8Array(32)), 'bukan-bytes'), /tidak valid/);
+  });
+});
+
+describe('Phantom deep link — wiring di index.html dan app.js', () => {
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  it('index.html memuat tweetnacl dari CDN (UMD) sebelum app.js', () => {
+    assert.ok(html.includes('https://cdn.jsdelivr.net/npm/tweetnacl@1.0.3/nacl.min.js'), 'tidak ada script tweetnacl');
+    assert.ok(html.indexOf('tweetnacl') < html.indexOf('app.js'), 'tweetnacl harus dimuat sebelum app.js');
+  });
+  it('index.html punya elemen status Phantom (hidden default)', () => {
+    assert.ok(html.includes('id="phantom-status"'), 'tidak ada elemen phantom-status');
+    assert.match(html, /id="phantom-status"[^>]*hidden/, 'phantom-status tidak hidden secara default');
+  });
+  it('app.js mengimplementasikan alur deep link (connect, return, sign, disconnect)', () => {
+    assert.ok(app.includes('startPhantomDeeplinkConnect'), 'tidak ada startPhantomDeeplinkConnect');
+    assert.ok(app.includes('handlePhantomReturn'), 'tidak ada handlePhantomReturn');
+    assert.ok(app.includes('sendViaPhantomDeeplink'), 'tidak ada sendViaPhantomDeeplink');
+    assert.ok(app.includes('navigateToPhantom'), 'tidak ada navigateToPhantom (hook verifikasi navigasi)');
+    assert.ok(app.includes('buildPhantomConnectUrl'), 'tidak ada pemakaian buildPhantomConnectUrl');
+    assert.ok(app.includes('buildPhantomSignAndSendUrl'), 'tidak ada pemakaian buildPhantomSignAndSendUrl');
+    assert.ok(app.includes('clearPhantomSession'), 'disconnect tidak membersihkan sesi Phantom');
+    assert.ok(app.includes('sessionStorage'), 'app.js tidak memakai sessionStorage untuk sesi Phantom');
+    assert.ok(!app.includes('localStorage.setItem(PHANTOM_SESSION_KEYS'), 'sesi Phantom tidak boleh di localStorage');
+  });
+  it('app.js memulihkan sesi deep link saat muat ulang dan memberi hint deep link bila tidak ada provider', () => {
+    assert.ok(app.includes('restorePhantomSession'), 'tidak ada restorePhantomSession');
+    assert.ok(app.includes('phantom.app'), 'tidak ada tautan/petunjuk phantom.app');
+    assert.ok(app.includes('Membuka aplikasi Phantom'), 'tidak ada status "Membuka aplikasi Phantom"');
   });
 });
 

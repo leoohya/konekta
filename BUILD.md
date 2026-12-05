@@ -173,4 +173,73 @@ pwa check ok: 0 page errors
 
 - **Install di HP sungguhan belum diuji**: manifest + SW + tombol install terverifikasi di headless Chromium (localhost), tapi install nyata di Android Chrome / iPhone Safari belum pernah dicoba — user harus mencobanya sendiri dari demo live (butuh HTTPS — GitHub Pages sudah HTTPS).
 - **Connect Phantom di HP belum diuji end-to-end**: jalurnya (buka link di browser dalam aplikasi Phantom → tombol Hubungkan Wallet) didokumentasikan di README, tapi belum pernah dicoba dengan Phantom sungguhan di HP.
+### Yang belum selesai / batasan (tambahan)
+
+- **Install di HP sungguhan belum diuji**: manifest + SW + tombol install terverifikasi di headless Chromium (localhost), tapi install nyata di Android Chrome / iPhone Safari belum pernah dicoba — user harus mencobanya sendiri dari demo live (butuh HTTPS — GitHub Pages sudah HTTPS).
+- **Connect Phantom di HP belum diuji end-to-end**: jalurnya (buka link di browser dalam aplikasi Phantom → tombol Hubungkan Wallet) didokumentasikan di README, tapi belum pernah dicoba dengan Phantom sungguhan di HP.
 - **Cache-first pada index.html**: pengguna yang sudah meng-install bisa melihat versi lama sampai `CACHE_VERSION` dinaikkan dan SW baru ter-install. Naikkan versi di `sw.js` setiap kali ada perubahan file shell.
+
+---
+
+## Upgrade Phantom deep link (connect dari browser HP biasa) — 5 Des 2026 ~23:10 WIB
+
+Dibangun atas persetujuan user ("ya", 5 Des 23:09 WIB) setelah user mengirim video aplikasi lain yang connect ke Phantom lewat deep link (tap Connect → aplikasi Phantom terbuka → approve → kembali ke aplikasi dengan wallet terhubung). Tetap devnet saja, tanpa backend, tanpa API key.
+
+### Sumber protokol
+
+- URL docs yang diminta di brief (`https://docs.phantom.com/solana/deeplinks`) **404** — dokumentasi Phantom sudah pindah. Protokol diimplementasi dari dua sumber yang diverifikasi: (1) DeepWiki atas repo resmi Phantom `phantom/deep-link-demo-app` (operasi `v1/connect` dan `v1/signAndSendTransaction`, parameter URL, struktur payload terenkripsi, penanganan respons); (2) panduan deeplink di phantom.com/learn (universal link `https://phantom.app/ul/`, pola dua kaki URL). Payload `send_options` (`{ skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 3 }`) mengikuti dokumentasi Phantom untuk `signAndSendTransaction` — demo app tidak memakainya, tapi field ini terdokumentasi sebagai opsional di payload.
+- **CDN terverifikasi**: tweetnacl UMD `https://cdn.jsdelivr.net/npm/tweetnacl@1.0.3/nacl.min.js` (HTTP 200, 18.456 byte, global `nacl` dengan `box.before/after/open.after/keyPair/randomBytes` — round-trip enkripsi diuji di Node). bs58 CDN **tidak dipakai**: `bs58@5.0.0/dist/index.min.js` 404 — sebagai gantinya `base58Encode` murni ditambahkan ke `lib/pay.js` (round-trip dengan `base58Decode`, tercover test).
+
+### Yang ditambah
+
+| File / perubahan | Isi |
+|---|---|
+| `lib/phantom.js` (baru) | Protokol deep link: `buildPhantomConnectUrl` (`v1/connect`, `cluster=devnet`, `app_url`, `redirect_link` `?phantom=connect`), `buildPhantomSignPayload` (`{ session, transaction, send_options }`), `buildPhantomSignAndSendUrl` (`v1/signAndSendTransaction`, `?phantom=sign`), `generateDappKeypair` / `deriveSharedSecret` / `encryptPhantomPayload` / `decryptPhantomResponse` (NaCl box, `nacl` di-inject sebagai parameter supaya bisa dipakai browser + Node test), `parsePhantomReturn` (marker connect/sign, `errorCode`/`errorMessage`), `PHANTOM_SESSION_KEYS` + TTL pending-send 15 menit |
+| `lib/pay.js` | `base58Encode` (mirror `base58Decode`, termasuk leading zero byte → `1`) |
+| `index.html` | Script tweetnacl CDN (UMD, sebelum `app.js`); elemen `<p id="phantom-status" hidden>` untuk status "Membuka aplikasi Phantom…" |
+| `app.js` | `connectWallet`: bila ada provider ter-inject → jalur lama (tidak berubah); bila tidak ada → `startPhantomDeeplinkConnect` (keypair ephemeral baru, secret di sessionStorage, buka `v1/connect`). `handlePhantomReturn` (paling awal di `init()`): parse `?phantom=connect/sign`, bersihkan query param, dekripsi respons, simpan sesi, hapus secret key dapp setelah connect, pulihkan sesi tersimpan (`restorePhantomSession`) saat muat ulang tab yang sama; penolakan user → pesan ramah; sesi hilang → error jelas. `doSend` di-refactor: `buildSendTransaction` (transaksi yang sama persis seperti jalur injected) + `sendViaPhantomDeeplink` (serialisasi → enkripsi → simpan draft di sessionStorage → buka `v1/signAndSendTransaction`); kembalian `?phantom=sign` menyelesaikan kiriman lewat `handleSentSignature` yang sama (hasil + struk + poll konfirmasi + muat ulang saldo/riwayat). `disconnectWallet` membersihkan sesi Phantom juga. Hint kartu Dompet: bila tidak ada provider, jelaskan deep link + tautan `phantom.app`. `navigateToPhantom` — hook `window.__phantomNavigateStub` hanya untuk script verifikasi |
+| `sw.js` | `CACHE_VERSION` naik ke `konekta-v2`; `lib/phantom.js` masuk app shell (kalau tidak, PWA offline akan gagal memuat modul itu) |
+| `package.json` (baru) | `type: module`, `private: true`, devDependency `tweetnacl@1.0.3` (hanya untuk test Node — `npm install` sekali), script `test`. **Tidak untuk di-push sembarangan**: `node_modules/` JANGAN di-push; `package.json` (+ `package-lock.json`) boleh ikut supaya test bisa dijalankan dari checkout baru |
+| `test/pay.test.js` | 21 test baru (total 75): `base58Encode` round-trip, URL connect (cluster devnet + marker), URL sign (nonce 24 byte + marker), payload sign (send_options default), parse kembalian (connect/sign/error/tanpa marker), kunci sessionStorage + TTL 15 menit, round-trip enkripsi connect + sign dengan keypair tes (NaCl box, shared secret sama dua arah), gagal dekripsi (secret salah / data diutak-atik / nonce salah / base58 rusak), wiring (script tweetnacl sebelum app.js, elemen phantom-status hidden, `navigateToPhantom`, session di sessionStorage bukan localStorage). Test kripto di-skip dengan pesan jelas bila tweetnacl belum ter-install |
+| `scripts/phantom-check.mjs` (baru) | Verifikasi Playwright: server lokal + forward proxy (pola yang sama seperti pwa-check) |
+| `docs/screenshots/` | `8-phantom-connect.png`, `9-phantom-connected.png`, `10-phantom-sign.png` (baru); 1–6 diambil ulang (regression) |
+
+### Test
+
+```
+npm install
+node --test test/pay.test.js
+# tests 75, pass 75, fail 0, skipped 0 (20 suite; sebelumnya 54)
+```
+
+### Verifikasi Playwright (scripts/phantom-check.mjs)
+
+```
+kasus 1 ok: URL connect deep link benar (cluster=devnet, marker ?phantom=connect, kunci 32 byte)
+kasus 1b ok: URL signAndSendTransaction benar (marker ?phantom=sign, payload terenkripsi, draft tersimpan)
+kasus 2 ok: kembalian connect terdekripsi, wallet terhubung (deep link), URL dibersihkan
+kasus 3 ok: kembalian sign terdekripsi, struk tampil (Menunggu — signature simulasi memang tidak ada di chain)
+kasus 4 ok: penolakan user ditangani dengan pesan ramah, tetap terputus
+kasus 5 ok: kembalian tanpa secret key dapp ditolak dengan pesan jelas
+phantom check ok: 0 page errors
+```
+
+- Respons Phantom **dienkripsi sungguhan** di script check (tweetnacl Node, keypair dapp + keypair "Phantom" dibuat per kasus) — bukan fixture teks: kembalian connect/sign didekripsi oleh kode aplikasi yang sama dengan yang dipakai di HP.
+- Kasus 1b memakai UI kirim asli: connect simulasi → isi form 0,01 SOL → Tinjau → Konfirmasi → URL sign ditangkap hook `window.__phantomNavigateStub` (navigasi tidak benar-benar terjadi, supaya halaman dan sessionStorage tetap bisa diperiksa).
+- `8-phantom-connect.png`: hint deep link + status "Membuka aplikasi Phantom… setujui koneksi di sana, lalu kamu kembali ke sini." + tombol "Membuka Phantom…" (disabled). Diverifikasi visual: layout rapi.
+- `9-phantom-connected.png`: "Terhubung (Phantom (deep link)) · AVm1ww…gQ25Yb", tombol "Terhubung ✓" + "Putuskan", hint "Terhubung ke Phantom lewat deep link…". Diverifikasi visual.
+- `10-phantom-sign.png`: tab Kirim, form terisi 0,01 SOL ke dv3qDFk1… + panel "Konfirmasi pengiriman" (0.01 SOL, ±0,000005 SOL). Saldo alamat demo yang tampil (12.698,95 SOL) adalah data RPC asli saat itu.
+- Tiga kali run check gagal sebelum berhasil — semuanya bug di script check / test, bukan di aplikasi: (1) `page.route` + `route.abort()` untuk navigasi Phantom membuat dokumen kehilangan akses sessionStorage — diganti hook `navigateToPhantom`; (2) `waitForFunction(fn, { timeout })` — argumen kedua adalah `arg`, bukan opsi, jadi timeout default 30 dtk yang dipakai (diperbaiki ke bentuk 3 argumen); (3) `waitForFunction` untuk struk memakai `Menunggu` kapital padahal teks aplikasi "menunggu" kecil, dan cek signature memakai `FAKEsig11` padahal tampil terpotong `FAKEsig1…`. Semuanya dicatat di sini, bukan disembunyikan.
+- Regression: `scripts/screenshot.mjs` 6/6, 0 page error (24 respons 429 di-retry dan pulih) — satu run pertama gagal TimeoutError karena badai 429 RPC yang lambat, run ulang langsung lolos; itu flakiness RPC yang sudah dikenal, bukan regresi. `scripts/pwa-check.mjs` lolos (manifest ok, service worker aktif konekta-v2, 0 page error).
+
+### Keamanan
+
+- Sweep secret: bersih — tidak ada API key, private key, atau seed phrase di proyek. Satu-satunya kemunculan frasa "seed phrase" di file baru adalah komentar di `lib/phantom.js` yang MENEGASKAN bahwa yang disimpan bukan seed phrase.
+- Tidak ada push ke GitHub / deploy — parent yang mem-publish. File teks baru yang perlu di-push: `lib/phantom.js`, `index.html`, `app.js`, `sw.js`, `test/pay.test.js`, `scripts/phantom-check.mjs`, `README.md`, `BUILD.md`, `package.json`, `package-lock.json` (opsional, untuk test). File biner (upload terpisah via browser): `docs/screenshots/8-phantom-connect.png`, `9-phantom-connected.png`, `10-phantom-sign.png`. `node_modules/` JANGAN di-push.
+
+### Yang belum selesai / batasan (tambahan)
+
+- **Round-trip sungguhan ke aplikasi Phantom BELUM PERNAH diuji**: connect + sign end-to-end di HP fisik dengan Phantom terpasang belum dicoba — butuh HP + Phantom. Yang terverifikasi: URL keluar (bentuk + param), enkripsi/dekripsi respons (simulasi dengan tweetnacl asli), dan alur kembalian di browser. Risiko yang tersisa: perilaku Phantom asli (mis. format error, blockhash kedaluwarsa bila user lama di Phantom, sessionStorage dihapus browser saat pindah aplikasi) hanya bisa diketahui dari HP sungguhan.
+- **Peringatan "identitas tidak dapat diverifikasi"** akan muncul di Phantom untuk demo GitHub Pages ini (aplikasi belum terverifikasi) — normal, bukan bug; didokumentasikan di README.
+- **Sesi deep link tidak bertahan antar tab**: sessionStorage hanya hidup di tab yang sama; buka tab baru → hubungkan lagi.
+- **Kirim USDC + bayar-dari-link lewat deep link** memakai jalur `doSend` yang sama (transaksi dibangun identik, lalu dienkripsi) — tapi baru diuji untuk SOL di check; USDC end-to-end lewat deep link belum dicoba (sama seperti jalur injected: butuh USDC devnet + wallet sungguhan).

@@ -1,0 +1,1 @@
+{"description":"Demo pembayaran Solana (devnet) — kirim & terima SOL dan USDC dengan QR Solana Pay, Merchant Mode, dan connect Phantom lewat deep link. Aplikasi web statis, tanpa backend.","devDependencies":{"tweetnacl":"^1.0.3"},"license":"ISC","name":"konekta","private":true,"scripts":{"test":"node --test test/pay.test.js"},"type":"module","version":"1.0.0"}

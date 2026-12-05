@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Konekta">
 <link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/tweetnacl@1.0.3/nacl.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.2/lib/index.iife.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 </head>
@@ -43,6 +44,7 @@
       <button id="btn-install" class="btn" type="button" hidden>⬇ Install Aplikasi</button>
     </div>
     <p class="hint" id="wallet-hint">Mendukung Phantom dan Solflare di browser. Transaksi ditandatangani di wallet kamu sendiri.</p>
+    <p class="hint" id="phantom-status" hidden></p>
     <div class="divider"><span>atau lihat alamat (hanya baca)</span></div>
     <label class="field">
       <span>Alamat Solana</span>

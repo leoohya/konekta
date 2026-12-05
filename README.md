@@ -28,9 +28,23 @@ Setelah ter-install, aplikasi tetap mengambil harga, saldo, dan riwayat dari jar
 
 ## Connect Phantom di HP
 
+Ada dua cara — keduanya devnet, keduanya ditandatangani di Phantom, bukan di Konekta:
+
+- **Lewat browser di dalam aplikasi Phantom (cara lama)**: buka aplikasi **Phantom** → tab **Browser** di dalam Phantom → tempel link demo Konekta → di sana Phantom menyuntikkan wallet-nya dan tombol "Hubungkan Wallet" jalan seperti di laptop.
+- **Lewat deep link, dari browser HP biasa (cara baru)**: buka demo di Chrome/Safari HP seperti biasa → ketuk "Hubungkan Wallet" → **aplikasi Phantom terbuka** untuk menyetujui koneksi → kamu kembali ke Konekta dengan wallet terhubung. Kirim pun sama: ketuk "Konfirmasi & Kirim" → Phantom terbuka untuk tanda tangan → kembali ke Konekta dengan struk. Cara ini yang dipakai aplikasi di video demo yang dikirim user (alurnya sama persis).
 - **Di laptop**: pakai ekstensi Phantom di browser seperti biasa — klik "Hubungkan Wallet".
-- **Di HP**: Chrome/Safari biasa **tidak punya** ekstensi Phantom, jadi tombol connect tidak menemukan wallet. Caranya: buka aplikasi **Phantom** → tab **Browser** di dalam Phantom → tempel link demo Konekta → di sana Phantom menyuntikkan wallet-nya dan tombol "Hubungkan Wallet" jalan seperti di laptop.
-- **Jujur**: meng-install PWA **tidak mengubah** soal wallet — aplikasi yang dibuka dari layar utama tidak punya ekstensi browser, jadi di HP wallet tetap connect lewat browser di dalam aplikasi Phantom. Pengiriman dan tanda tangan tetap terjadi di Phantom, bukan di Konekta.
+- **Jujur**: meng-install PWA **tidak mengubah** soal wallet — aplikasi yang dibuka dari layar utama tidak punya ekstensi browser, jadi di HP wallet tetap connect lewat deep link atau lewat browser di dalam aplikasi Phantom.
+
+### Cara kerja deep link (dan peringatan Phantom)
+
+Deep link memakai protokol resmi Phantom (`https://phantom.app/ul/v1/connect` dan `v1/signAndSendTransaction`, cluster `devnet`):
+
+1. Saat ketuk connect, aplikasi membuat **keypair X25519 ephemeral** (sekali pakai, dibuat di browser kamu) dan membuka Phantom dengan `dapp_encryption_public_key` + `redirect_link` kembali ke aplikasi (`?phantom=connect`).
+2. Phantom kembali dengan `phantom_encryption_public_key`, `nonce`, dan `data` terenkripsi; aplikasi menurunkan shared secret (NaCl box) dan mendekripsi respons → alamat wallet + token sesi.
+3. Saat kirim, transaksi yang sama seperti biasa dibuat di aplikasi, dienkripsi dengan shared secret, dan dikirim ke `v1/signAndSendTransaction` (`?phantom=sign`); Phantom mengembalikan signature terenkripsi, lalu aplikasi menjalankan alur konfirmasi + struk yang sama.
+4. **Yang disimpan**: hanya di **sessionStorage** (hilang bila tab ditutup) — keypair ephemeral dapp, shared secret, token sesi, alamat wallet, dan draft pengiriman yang menunggu tanda tangan (maks 15 menit). **Tidak pernah** private key / seed phrase wallet — aplikasi tidak pernah melihatnya. Secret key ephemeral dapp dihapus begitu koneksi berhasil.
+5. **Peringatan "Identitas aplikasi ini tidak dapat diverifikasi"** dari Phantom adalah **normal, bukan bug**: Phantom menampilkan itu untuk aplikasi yang belum terverifikasi (seperti demo di GitHub Pages ini). Tetap bisa dihubungkan — periksa saja alamat/nama aplikasi yang tampil sebelum menyetujui.
+6. **Batas**: blockhash transaksi kedaluwarsa ~60–90 detik — bila terlalu lama di Phantom, transaksi ditolak dan kamu bisa coba kirim lagi. Bila tab tertutup saat di Phantom, sesi koneksi hilang dan kembalian tidak bisa didekripsi — aplikasi menampilkan pesan jelas dan kamu hubungkan lagi.
 
 ## Cara mendapatkan SOL devnet gratis
 
@@ -68,26 +82,32 @@ Kirim saja belum dihitung lunas. Setelah transaksi terkirim, aplikasi memantau s
 ```
 index.html                  UI (mobile-first, Indonesia)
 styles.css                  gaya
-app.js                      logika: wallet, saldo, kirim, terima, merchant, riwayat + struk (ES module)
+app.js                      logika: wallet (injected + Phantom deep link), saldo, kirim, terima, merchant, riwayat + struk (ES module)
                             + registrasi service worker & tombol install PWA
-lib/pay.js                  fungsi murni: base58, validasi, konversi, URL Solana Pay, konversi Rp->kripto,
+lib/pay.js                  fungsi murni: base58 (+encode), validasi, konversi, URL Solana Pay, konversi Rp->kripto,
                             kunci rate 60 dtk, parse link tagihan, status struk
+lib/phantom.js              protokol deep link Phantom: URL connect/signAndSendTransaction, enkripsi/dekripsi NaCl box,
+                            parse kembalian (?phantom=connect / ?phantom=sign), kunci sessionStorage
 manifest.webmanifest        manifest PWA (nama, warna, ikon)
 sw.js                       service worker: cache app shell saja, API tidak pernah di-cache
 icons/                      ikon PWA: icon-192.png, icon-512.png, maskable-512.png ("K" hijau di navy)
-test/pay.test.js            54 test unit (node --test)
+test/pay.test.js            75 test unit (node --test) — termasuk round-trip enkripsi Phantom (butuh tweetnacl)
+package.json                devDependency tweetnacl (hanya untuk test Node) — jalankan `npm install` sekali
 scripts/screenshot.mjs      screenshot Playwright (6 tampilan, data devnet asli)
 scripts/pwa-check.mjs       verifikasi PWA Playwright (manifest, service worker, 0 page error)
-docs/screenshots/           hasil screenshot (1-home, 2-kirim, 3-terima, 4-riwayat, 5-merchant, 6-struk, 7-pwa)
+scripts/phantom-check.mjs   verifikasi deep link Phantom Playwright (URL keluar + kembalian terenkripsi simulasi, 0 page error)
+docs/screenshots/           hasil screenshot (1-home, 2-kirim, 3-terima, 4-riwayat, 5-merchant, 6-struk, 7-pwa, 8-phantom-connect, 9-phantom-connected, 10-phantom-sign)
 BUILD.md                    log build & verifikasi
 ```
 
 ## Test & screenshot
 
 ```bash
-node --test test/pay.test.js     # 54 test, semua harus lolos
+npm install                  # sekali saja — tweetnacl (devDependency, hanya untuk test Node)
+node --test test/pay.test.js     # 75 test, semua harus lolos
 node scripts/screenshot.mjs     # 6 screenshot Playwright, 0 page error
 node scripts/pwa-check.mjs      # verifikasi PWA (manifest, service worker), 0 page error
+node scripts/phantom-check.mjs  # verifikasi deep link Phantom (URL keluar + kembalian terenkripsi simulasi), 0 page error
 ```
 
 Detail verifikasi ada di `BUILD.md`.
